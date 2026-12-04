@@ -1,0 +1,2603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SfCompare - Audio Comparison Tool</title>
+<script>
+  // Apply the saved (or system) theme before first paint, so there is no flash
+  (function () {
+    let saved = null;
+    try { saved = localStorage.getItem('sfcompare-theme'); } catch (e) {}
+    const light = saved ? saved === 'light'
+      : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  })();
+</script>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --surface2: #0f3460;
+    --accent: #e94560;
+    --accent2: #533483;
+    --text: #eee;
+    --text-dim: #999;
+    --border: #2a2a4a;
+    --warn: #f59e0b;
+    --overlay-bg: rgba(22,33,62,0.92);
+    --btn-primary-hover: #d63a54;
+    --btn-secondary-hover: #1a4a80;
+    /* canvas colours, read by the drawing code through themeColors */
+    --grid: rgba(255,255,255,0.10);
+    --axis-text: #999;
+    --axis-title: #777;
+    --wave-bg: #10131f;
+    --wave-band: rgba(255,255,255,0.16);
+    --wave-zero: rgba(255,255,255,0.12);
+    --playhead: #ffffff;
+    --marker-ring: rgba(255,255,255,0.75);
+    --marker-hollow: rgba(0,0,0,0.65);
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f4f8;
+    --surface: #ffffff;
+    --surface2: #dfe7f5;
+    --accent: #d6334f;
+    --accent2: #6d4bb0;
+    --text: #1d2030;
+    --text-dim: #5f6477;
+    --border: #d4d7e2;
+    --warn: #b45309;
+    --overlay-bg: rgba(255,255,255,0.94);
+    --btn-primary-hover: #bd2842;
+    --btn-secondary-hover: #c9d6ee;
+    --grid: rgba(0,0,0,0.10);
+    --axis-text: #5f6477;
+    --axis-title: #6f7488;
+    --wave-bg: #eceef5;
+    --wave-band: rgba(0,0,0,0.10);
+    --wave-zero: rgba(0,0,0,0.15);
+    --playhead: #1d2030;
+    --marker-ring: rgba(255,255,255,0.95);
+    --marker-hollow: #ffffff;
+  }
+  :root[data-theme="light"] .btn-success { background: #d1fae5; color: #065f46; }
+  :root[data-theme="light"] .btn-success:hover:not(:disabled) { background: #a7f3d0; }
+  :root[data-theme="light"] .btn-danger { background: #fee2e2; color: #991b1b; }
+  :root[data-theme="light"] .btn-danger:hover:not(:disabled) { background: #fecaca; }
+  :root[data-theme="light"] .status-badge.stopped { background: #e5e7eb; color: #4b5563; }
+  :root[data-theme="light"] .status-badge.playing { background: #d1fae5; color: #065f46; }
+  :root[data-theme="light"] .status-badge.paused  { background: #fef3c7; color: #92400e; }
+  .theme-toggle {
+    margin-left: auto;
+    background: var(--bg);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .theme-toggle:hover { color: var(--text); border-color: var(--accent); }
+  #btnReset + .theme-toggle { margin-left: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    /* Exactly the window: the sidebar scrolls on its own and the plot takes
+       what is left, instead of the page growing to the sidebar's height. */
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  header h1 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .main-container { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .sidebar {
+    width: 280px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+  .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+  .sidebar-section h3 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 8px;
+    padding: 32px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--bg);
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(233,69,96,0.05);
+  }
+  .drop-zone-icon { font-size: 2rem; margin-bottom: 8px; }
+  .drop-zone-text { font-size: 0.85rem; color: var(--text-dim); }
+  .track-list { display: flex; flex-direction: column; gap: 8px; }
+  .track-item {
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--accent);
+  }
+  .track-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .track-name {
+    font-size: 0.8rem;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+  }
+  .btn-x {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0 2px;
+    flex-shrink: 0;
+    transition: color 0.15s;
+  }
+  .btn-x:hover { color: var(--accent); }
+  .track-controls { display: flex; align-items: center; gap: 8px; }
+  .track-controls label { font-size: 0.7rem; color: var(--text-dim); min-width: 28px; }
+  .track-controls input[type="range"] { flex: 1; accent-color: var(--accent); height: 4px; }
+  .track-controls .vol-val { font-size: 0.7rem; color: var(--text-dim); min-width: 32px; text-align: right; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover:not(:disabled) { background: var(--btn-primary-hover); }
+  .btn-secondary { background: var(--surface2); color: var(--text); }
+  .btn-secondary:hover:not(:disabled) { background: var(--btn-secondary-hover); }
+  .btn-success { background: #065f46; color: #34d399; }
+  .btn-success:hover:not(:disabled) { background: #047857; }
+  .btn-danger { background: #7f1d1d; color: white; }
+  .btn-danger:hover:not(:disabled) { background: #991b1b; }
+  .btn-sm { padding: 6px 10px; font-size: 0.75rem; }
+  .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .toggle-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .toggle-row label { font-size: 0.8rem; cursor: pointer; }
+  .toggle-row input[type="checkbox"] { accent-color: var(--accent); }
+  .toggle-row select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+    font-family: inherit;
+  }
+  .content-area { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .timeline-container {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    flex-shrink: 0;
+  }
+  .timeline-info { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .time-display {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--accent);
+    min-width: 120px;
+  }
+  .duration-display { font-size: 0.8rem; color: var(--text-dim); }
+  .progress-bar-container {
+    width: 100%;
+    height: 6px;
+    background: var(--bg);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 3px;
+    width: 0%;
+    transition: width 0.05s linear;
+  }
+  .canvas-container { flex: 1; min-height: 120px; position: relative; overflow: hidden; }
+  /* Absolute, so the canvas's pixel size never props its container open */
+  #spectrumCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .peak-track { margin-bottom: 12px; }
+  .peak-track:last-child { margin-bottom: 0; }
+  .peak-track-name {
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-bottom: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .peak-line {
+    font-size: 0.72rem;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    color: var(--text-dim);
+    padding-left: 4px;
+    line-height: 1.6;
+  }
+  .peak-line.peak-empty { color: var(--border); }
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text-dim);
+    gap: 12px;
+  }
+  .empty-state-icon { font-size: 3rem; opacity: 0.3; }
+  .empty-state-text { font-size: 0.9rem; }
+  .mode-toggle {
+    display: flex;
+    background: var(--bg);
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .mode-toggle button {
+    padding: 6px 14px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  .mode-toggle button.active { background: var(--accent); color: white; }
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .status-badge.stopped { background: #374151; color: #9ca3af; }
+  .status-badge.playing { background: #065f46; color: #34d399; }
+  .status-badge.paused  { background: #92400e; color: #fbbf24; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-badge.playing .status-dot { animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  /* --- envelope method selector & order sliders --- */
+  .seg {
+    display: flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .seg button {
+    flex: 1;
+    padding: 5px 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 0.74rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .seg button.active { background: var(--accent2); color: #fff; }
+  .seg.disabled { opacity: 0.35; pointer-events: none; }
+  .slider-row { margin-bottom: 10px; }
+  .slider-row.hidden { display: none; }
+  .slider-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 2px;
+  }
+  .slider-head label { font-size: 0.78rem; }
+  .slider-head .val {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.72rem;
+    color: var(--accent);
+  }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); height: 4px; }
+  .hint { font-size: 0.68rem; color: var(--text-dim); line-height: 1.45; margin-bottom: 8px; }
+  .track-vis { accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
+  .track-item.track-off { opacity: 0.4; }
+  .cursor-readout {
+    position: absolute;
+    top: 8px;
+    right: 16px;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    background: var(--overlay-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 8px;
+    pointer-events: none;
+  }
+  .peak-method {
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin: 3px 0 1px 4px;
+  }
+  /* --- waveform overview & position slider (scroll mode) --- */
+  .wave-container {
+    position: relative;
+    height: 88px;
+    flex-shrink: 0;
+    background: var(--wave-bg);
+    border-top: 1px solid var(--border);
+  }
+  .wave-container canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .wave-container.seekable { cursor: ew-resize; }
+  .wave-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+  .scrub-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .scrub-bar .scrub-time {
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-size: 0.78rem;
+    min-width: 74px;
+  }
+  .scrub-bar .scrub-time.now { color: var(--accent); }
+  .scrub-bar .scrub-time.total { color: var(--text-dim); text-align: right; }
+  .scrub-bar input[type="range"] { flex: 1; accent-color: var(--accent); height: 4px; }
+  .scrub-bar input[type="range"]:disabled { opacity: 0.4; }
+  .load-status {
+    font-size: 0.72rem;
+    line-height: 1.5;
+    margin-top: 8px;
+    color: var(--text-dim);
+    word-break: break-word;
+  }
+  .load-status.error { color: var(--accent); }
+  .load-status.busy  { color: var(--warn); }
+  input[type="file"] { display: none; }
+  .session-row { margin-top: 10px; margin-bottom: 0; }
+  .session-row .btn { flex: 1; }
+  .session-panel {
+    margin-top: 10px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent2);
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 0.74rem;
+    line-height: 1.5;
+  }
+  .session-panel .btn-row { margin: 8px 0 0; }
+  .session-panel .btn { flex: 1; }
+  .session-panel ul { margin: 6px 0 0 16px; color: var(--text-dim); word-break: break-all; }
+  .session-panel .muted { color: var(--text-dim); }
+  .session-panel .safe { margin-top: 6px; color: var(--text); }
+  .session-panel details { margin-top: 6px; }
+  .session-panel summary { cursor: pointer; color: var(--accent); }
+  .session-panel details p { margin-top: 5px; color: var(--text-dim); }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-track { background: transparent; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎵 SfCompare</h1>
+  <span id="statusBadge" class="status-badge stopped"><span class="status-dot"></span> Stopped</span>
+  <button id="btnReset" class="theme-toggle" title="Remove every sound, forget the remembered session and restore the default settings">↺ Reset</button>
+  <button id="themeToggle" class="theme-toggle" title="Switch between dark and light mode">☀ Light</button>
+</header>
+
+<div class="main-container">
+  <div class="sidebar">
+
+    <div class="sidebar-section">
+      <h3>Load Files</h3>
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-zone-icon">📂</div>
+        <div class="drop-zone-text">Drop audio files here<br>or click to browse</div>
+      </div>
+      <input type="file" id="fileInput" multiple
+             accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus">
+      <div class="load-status" id="loadStatus"></div>
+      <div class="btn-row session-row">
+        <button class="btn btn-secondary btn-sm" id="btnSaveSession" disabled
+                title="Save the loaded sounds and every setting to a .json file">💾 Save Session</button>
+        <button class="btn btn-secondary btn-sm" id="btnOpenSession"
+                title="Open a .json session saved earlier">📂 Open Session</button>
+      </div>
+      <input type="file" id="sessionInput" accept=".json,application/json">
+      <input type="file" id="relinkFolderInput" webkitdirectory multiple>
+      <input type="file" id="relinkFilesInput" multiple
+             accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg,.opus">
+      <div class="session-panel" id="sessionPanel" style="display:none"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Playback</h3>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-sm" id="btnPlay"   disabled>▶ Play</button>
+        <button class="btn btn-secondary btn-sm" id="btnPause"  disabled>⏸ Pause</button>
+        <button class="btn btn-success btn-sm"   id="btnResume" disabled>↺ Resume</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-danger btn-sm"    id="btnStop"  disabled>⏹ Stop</button>
+        <button class="btn btn-secondary btn-sm" id="btnClear" disabled>🗑 Clear All</button>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Visualization</h3>
+      <div class="mode-toggle">
+        <button id="modeLive"   class="active" onclick="setMode('live')">Live</button>
+        <button id="modeScroll"               onclick="setMode('scroll')">Scroll</button>
+        <button id="modeStatic"               onclick="setMode('static')">Static</button>
+      </div>
+      <div class="hint">Scroll: silent — the slider drives the analysis</div>
+      <div class="toggle-row">
+        <input type="checkbox" id="chkLogScale">
+        <label for="chkLogScale">Log Scale</label>
+      </div>
+      <div class="toggle-row">
+        <input type="checkbox" id="chkEnvelope">
+        <label for="chkEnvelope">Spectral Envelope</label>
+      </div>
+
+      <div id="envControls" class="slider-row hidden">
+        <div class="seg" id="envMethodSeg">
+          <button data-method="LPC" class="active">LPC</button>
+          <button data-method="Cepstrum">Cepstrum</button>
+          <button data-method="Both">Both</button>
+        </div>
+        <div class="hint">Both: LPC solid, cepstrum dashed</div>
+
+        <div class="slider-row" id="lpcOrderRow">
+          <div class="slider-head">
+            <label for="lpcOrder">LPC Order</label>
+            <span class="val" id="lpcOrderVal">32</span>
+          </div>
+          <input type="range" id="lpcOrder" min="12" max="100" step="1" value="32">
+        </div>
+
+        <div class="slider-row hidden" id="cepOrderRow">
+          <div class="slider-head">
+            <label for="cepOrder">Cepstrum Order</label>
+            <span class="val" id="cepOrderVal">80</span>
+          </div>
+          <input type="range" id="cepOrder" min="10" max="200" step="1" value="80">
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <input type="checkbox" id="chkPeaks" checked>
+        <label for="chkPeaks">Show Peaks</label>
+      </div>
+      <button class="btn btn-secondary btn-sm" id="btnResetView" style="width:100%">⤢ Reset View</button>
+      <div class="hint" style="margin-top:8px">
+        Wheel = zoom frequency · Shift+wheel = zoom dB · drag = pan · double-click = reset
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <h3>Tracks</h3>
+      <div class="track-list" id="trackList"></div>
+    </div>
+
+    <div class="sidebar-section" id="peaksSection" style="display:none">
+      <h3>Peak Frequencies</h3>
+      <div id="peaksPanel"></div>
+    </div>
+
+  </div><!-- sidebar -->
+
+  <div class="content-area">
+    <div class="timeline-container">
+      <div class="timeline-info">
+        <span class="time-display"    id="timeDisplay">00:00.000</span>
+        <span class="duration-display" id="durationDisplay">/ 00:00.000</span>
+      </div>
+      <div class="progress-bar-container" id="progressContainer">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+    </div>
+    <div class="canvas-container">
+      <canvas id="spectrumCanvas"></canvas>
+      <div id="peakTooltip" style="
+        display:none; position:absolute; pointer-events:none;
+        background:var(--overlay-bg); border:1px solid var(--border);
+        border-radius:6px; padding:5px 10px; font-size:0.78rem;
+        font-family:'SF Mono','Fira Code',monospace; color:var(--text);
+        white-space:nowrap; transform:translate(-50%,-110%);
+      "></div>
+      <div class="cursor-readout" id="cursorReadout" style="display:none"></div>
+      <div class="empty-state" id="emptyState">
+        <div class="empty-state-icon">📊</div>
+        <div class="empty-state-text">Load WAV files to begin</div>
+      </div>
+    </div>
+
+    <div class="wave-container" id="waveContainer">
+      <canvas id="waveCanvas"></canvas>
+      <canvas id="waveOverlay"></canvas>
+      <div class="wave-empty" id="waveEmpty">waveform overview</div>
+    </div>
+
+    <div class="scrub-bar">
+      <span class="scrub-time now"   id="scrubTime">00:00.000</span>
+      <input type="range" id="positionSlider" min="0" max="1" step="0.001" value="0" disabled>
+      <span class="scrub-time total" id="scrubDuration">00:00.000</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── FAILURE REPORTING ───────────────────────────────────────
+// Registered before anything else: if the code below throws, the page has
+// to say so.  A dead script used to look exactly like a page that simply
+// refuses to load your file.
+function reportFatal(message) {
+  console.error(message);
+  const el = document.getElementById('loadStatus');
+  if (el) { el.textContent = message; el.className = 'load-status error'; }
+}
+window.addEventListener('error', e =>
+  reportFatal('Script error: ' + (e.message || 'unknown')));
+window.addEventListener('unhandledrejection', e =>
+  reportFatal('Error: ' + (e.reason && (e.reason.message || e.reason))));
+
+// ─── CONSTANTS ───────────────────────────────────────────────
+const DB_MIN   = -100;
+// Match SfCompare_v3.py: linear view defaults to (20, 10000) Hz,
+// log view defaults to (20, nyquist) Hz — both start at 20 Hz.
+const FREQ_MIN        = 20;
+const LINEAR_FREQ_MAX = 10000;
+
+// ─── STATE ───────────────────────────────────────────────────
+let audioCtx;
+try {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+} catch (e) {
+  reportFatal('Web Audio is unavailable in this browser: ' + (e.message || e));
+  throw e;
+}
+
+let tracks      = [];   // { buffer, sourceNodes[], gainNode, name, duration, volume, colorIdx }
+let nextColorIdx = 0;
+// 'live' follows playback, 'scroll' follows the position slider, 'static'
+// analyses one window at the centre of each file.  Scroll and static are
+// both silent — only live mode plays audio.
+let currentMode  = 'live';
+let scrollPosition = 0;       // seconds
+let sliderDragging = false;
+let waveSeeking    = false;
+let scrollTimer    = null;
+let isLogScale   = false;
+let isPlaying    = false;
+let isPaused     = false;
+let startTime    = 0;
+let pauseOffset  = 0;
+let analyserNodes = [];
+
+let staticFreqs      = [];  // Float32Array[]
+let staticMags       = [];  // Float32Array[]  (dBFS)
+let staticSegments   = [];  // Float32Array[] — the ~1s window the envelopes are fitted to
+let staticEnvelopes  = [];  // per-track { LPC: {freqs, mags}, Cepstrum: {freqs, mags} }
+let drawnPeaks       = [];  // { x, y, freq, amp, color, method }[] — reset each frame
+let trackPeaksText   = [];  // per-track [{ method, lines[] }] — reset each frame
+
+// Envelope estimation, mirroring SfCompare_v4.py: LPC, cepstrum, or both
+// overlaid (LPC solid, cepstrum dashed).
+let envMethod = 'LPC';
+
+// View window.  null = derived from the log/linear toggle; wheel-zoom and
+// drag-pan replace it with an explicit range (matplotlib toolbar equivalent).
+let viewFMin = null, viewFMax = null;
+let viewDbMin = DB_MIN, viewDbMax = 0;
+// Until the user zooms or pans the dB axis, it follows the loaded sounds:
+// a fixed 0…-100 dB window left quiet files squashed against the floor.
+let dbUserSet = false;
+const DB_SPAN = 100;
+
+const COLORS = ['#e94560','#0ea5e9','#22c55e','#f59e0b','#a855f7','#ec4899'];
+
+// Canvas colours come from the CSS theme variables, re-read on theme change.
+const themeColors = {};
+function readThemeColors() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = name => cs.getPropertyValue(name).trim();
+  Object.assign(themeColors, {
+    grid: v('--grid'), axisText: v('--axis-text'), axisTitle: v('--axis-title'),
+    waveBand: v('--wave-band'), waveZero: v('--wave-zero'), playhead: v('--playhead'),
+    markerRing: v('--marker-ring'), markerHollow: v('--marker-hollow'),
+  });
+}
+readThemeColors();
+
+// Samples analysed at the scroll cursor (~85 ms at 48 kHz) and seconds
+// either side of centre that static mode averages over — same as v5.
+const SCROLL_WINDOW = 4096;
+const STATIC_HALF_WINDOW = 0.5;
+const LIVE_CHUNK = 2048;
+const WAVE_COLUMNS = 2400;
+
+// ─── DOM ─────────────────────────────────────────────────────
+const dropZone         = document.getElementById('dropZone');
+const fileInput        = document.getElementById('fileInput');
+const btnPlay          = document.getElementById('btnPlay');
+const btnPause         = document.getElementById('btnPause');
+const btnResume        = document.getElementById('btnResume');
+const btnStop          = document.getElementById('btnStop');
+const btnClear         = document.getElementById('btnClear');
+const chkEnvelope      = document.getElementById('chkEnvelope');
+const chkLogScale      = document.getElementById('chkLogScale');
+const lpcOrderSlider  = document.getElementById('lpcOrder');
+const cepOrderSlider  = document.getElementById('cepOrder');
+const lpcOrderVal     = document.getElementById('lpcOrderVal');
+const cepOrderVal     = document.getElementById('cepOrderVal');
+const lpcOrderRow     = document.getElementById('lpcOrderRow');
+const cepOrderRow     = document.getElementById('cepOrderRow');
+const envControls     = document.getElementById('envControls');
+const envMethodSeg    = document.getElementById('envMethodSeg');
+const btnResetView    = document.getElementById('btnResetView');
+const cursorReadout   = document.getElementById('cursorReadout');
+const chkPeaks         = document.getElementById('chkPeaks');
+const trackList        = document.getElementById('trackList');
+const timeDisplay      = document.getElementById('timeDisplay');
+const durationDisplay  = document.getElementById('durationDisplay');
+const progressBar      = document.getElementById('progressBar');
+const progressContainer= document.getElementById('progressContainer');
+const canvas           = document.getElementById('spectrumCanvas');
+const ctx              = canvas.getContext('2d');
+const peaksSection     = document.getElementById('peaksSection');
+const peaksPanel       = document.getElementById('peaksPanel');
+const emptyState       = document.getElementById('emptyState');
+const statusBadge      = document.getElementById('statusBadge');
+const loadStatus       = document.getElementById('loadStatus');
+const waveContainer    = document.getElementById('waveContainer');
+const waveCanvas       = document.getElementById('waveCanvas');
+const waveOverlay      = document.getElementById('waveOverlay');
+const waveEmpty        = document.getElementById('waveEmpty');
+const wctx             = waveCanvas.getContext('2d');
+const octx             = waveOverlay.getContext('2d');
+const positionSlider   = document.getElementById('positionSlider');
+const scrubTime        = document.getElementById('scrubTime');
+const scrubDuration    = document.getElementById('scrubDuration');
+
+// ─── FILE LOADING ────────────────────────────────────────────
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  handleFiles(e.dataTransfer.files);
+});
+fileInput.addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+
+function setLoadStatus(message, kind) {
+  loadStatus.textContent = message || '';
+  loadStatus.className = 'load-status' + (kind ? ' ' + kind : '');
+}
+
+/**
+ * Load whatever the browser can decode — WAV, AIFF, FLAC, MP3, M4A, OGG.
+ * Every failure is reported: a file that cannot be decoded used to be
+ * skipped in silence, which looked exactly like nothing happening.
+ */
+async function handleFiles(fileList, metas = null) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return { loaded: 0, failed: [] };
+
+  try {
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  } catch (e) {
+    setLoadStatus('Could not start audio: ' + (e.message || e), 'error');
+    return { loaded: 0, failed: files.map(f => f.name) };
+  }
+
+  setLoadStatus(files.length === 1
+    ? `Decoding ${files[0].name}…`
+    : `Decoding ${files.length} files…`, 'busy');
+
+  const failed = [];
+  let loaded = 0;
+
+  for (const [fi, file] of files.entries()) {
+    const meta = (metas && metas[fi]) || {};
+    try {
+      const data = await file.arrayBuffer();
+      const audioBuf = await audioCtx.decodeAudioData(data);
+      const volume = typeof meta.volume === 'number' ? meta.volume : 1.0;
+      const gainNode = audioCtx.createGain();
+      gainNode.gain.value = meta.visible === false ? 0 : volume;
+      gainNode.connect(audioCtx.destination);
+      tracks.push({
+        buffer: audioBuf,
+        sourceNodes: [],
+        gainNode,
+        name: file.name,
+        // Browsers never reveal absolute paths; a folder pick gives the path
+        // relative to that folder, which is the best a page can record.
+        path: (meta.path && meta.path.length > file.webkitRelativePath.length)
+              ? meta.path : (file.webkitRelativePath || file.name),
+        size: file.size,
+        duration: audioBuf.duration,
+        volume,
+        visible: meta.visible !== false,
+        colorIdx: nextColorIdx++ % COLORS.length
+      });
+      loaded++;
+    } catch (e) {
+      console.error('Failed to load ' + file.name, e);
+      failed.push(file.name);
+    }
+  }
+
+  if (tracks.length > 0) await onTrackSetChanged();
+
+  if (failed.length) {
+    setLoadStatus(
+      `Could not decode ${failed.join(', ')} — this browser cannot read that ` +
+      `format (24/32-bit WAV often needs converting to 16-bit PCM).`, 'error');
+  } else {
+    setLoadStatus(loaded ? `Loaded ${loaded} file${loaded > 1 ? 's' : ''}.` : '');
+  }
+  return { loaded, failed };
+}
+
+
+// ─── SESSIONS ────────────────────────────────────────────────
+// A session is a .json file: every setting, plus each sound's name, size
+// and path.  Browsers never hand a page an absolute path, so restoring asks
+// for the folder holding the sounds (any parent works) and finds them there
+// by name, preferring the candidate whose path and size match what was saved.
+const btnSaveSession    = document.getElementById('btnSaveSession');
+const btnOpenSession    = document.getElementById('btnOpenSession');
+const sessionInput      = document.getElementById('sessionInput');
+const relinkFolderInput = document.getElementById('relinkFolderInput');
+const relinkFilesInput  = document.getElementById('relinkFilesInput');
+const sessionPanel      = document.getElementById('sessionPanel');
+const LAST_SESSION_KEY  = 'sfcompare-last-session';
+
+let pendingSession = null;   // { session, label, matched: Map(trackIndex → File) }
+
+function buildSession() {
+  return {
+    app: 'SfCompare',
+    version: 1,
+    savedAt: new Date().toISOString(),
+    settings: {
+      mode: currentMode,
+      logScale: isLogScale,
+      envelope: chkEnvelope.checked,
+      envMethod,
+      lpcOrder: lpcOrder(),
+      cepOrder: cepOrder(),
+      showPeaks: chkPeaks.checked,
+      position: scrollPosition,
+      view: { fMin: viewFMin, fMax: viewFMax, dbMin: viewDbMin, dbMax: viewDbMax, dbUserSet }
+    },
+    tracks: tracks.map(t => ({
+      name: t.name, path: t.path, size: t.size, volume: t.volume, visible: t.visible
+    }))
+  };
+}
+
+function parseSession(text) {
+  const session = JSON.parse(text);
+  if (!session || session.app !== 'SfCompare' || !Array.isArray(session.tracks))
+    throw new Error('not a SfCompare session file');
+  return session;
+}
+
+btnSaveSession.addEventListener('click', () => {
+  if (!tracks.length) return;
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const blob = new Blob([JSON.stringify(buildSession(), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `sfcompare-session-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setLoadStatus(`Session saved (${tracks.length} file${tracks.length > 1 ? 's' : ''}).`);
+});
+
+btnOpenSession.addEventListener('click', () => sessionInput.click());
+sessionInput.addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    startSessionRestore(parseSession(await file.text()), file.name);
+  } catch (err) {
+    setLoadStatus(`Could not open ${file.name}: ${err.message}`, 'error');
+  }
+});
+
+function startSessionRestore(session, label, auto) {
+  pendingSession = { session, label, matched: new Map(), auto: !!auto };
+  if (!session.tracks.length) { finishSessionRestore(); return; }
+  renderSessionPanel();
+}
+
+function renderSessionPanel() {
+  const { session, label, matched } = pendingSession;
+  const total = session.tracks.length;
+  const missing = session.tracks.filter((_, i) => !matched.has(i));
+  const tried = matched.size > 0 || pendingSession.tried;
+  const list = missing.slice(0, 8).map(t => `<li>${esc(t.path || t.name)}</li>`).join('') +
+               (missing.length > 8 ? `<li>… and ${missing.length - 8} more</li>` : '');
+  sessionPanel.innerHTML = `
+    <div><strong>${pendingSession.auto ? 'Resume your last session?' : esc(label)}</strong></div>
+    <div>${tried ? `${matched.size} of ${total} sounds found. Still missing:`
+                 : `${total} sound file${total > 1 ? 's' : ''} to locate:`}</div>
+    <ul>${list}</ul>
+    <div class="muted" style="margin-top:6px">Choose the folder that holds them — any parent
+      folder works, e.g. the sample library root — or select the files themselves.</div>
+    <div class="safe">🔒 Nothing is uploaded: the sounds are read on your computer.</div>
+    <details>
+      <summary>Why this step? Is it safe?</summary>
+      <p>A session keeps your settings and the <em>names</em> of the sounds, not the sounds
+        themselves. A web page is never allowed to open files on your computer on its own,
+        so you show it once where they are.</p>
+      <p>Your browser may warn that it is about to “upload” the files of that folder: that is
+        its standard wording. The files are read <strong>here, on your computer</strong> and
+        never leave it. Only the files whose names match the session are used.</p>
+      <p>A large folder can take a few seconds to list. ${pendingSession.auto ? '“Not now”' : '“Cancel”'}
+        leaves everything as it is.</p>
+    </details>
+    <div class="btn-row">
+      <button class="btn btn-primary btn-sm" id="sessPickFolder">Choose Folder…</button>
+      <button class="btn btn-secondary btn-sm" id="sessPickFiles">Choose Files…</button>
+    </div>
+    <div class="btn-row">
+      ${matched.size ? `<button class="btn btn-secondary btn-sm" id="sessLoadFound">Load the ${matched.size} found</button>` : ''}
+      <button class="btn btn-secondary btn-sm" id="sessCancel">${pendingSession.auto ? 'Not now' : 'Cancel'}</button>
+    </div>`;
+  sessionPanel.style.display = 'block';
+  document.getElementById('sessPickFolder').onclick = () => relinkFolderInput.click();
+  document.getElementById('sessPickFiles').onclick  = () => relinkFilesInput.click();
+  document.getElementById('sessCancel').onclick = () => {
+    pendingSession = null;
+    sessionPanel.style.display = 'none';
+  };
+  const loadFound = document.getElementById('sessLoadFound');
+  if (loadFound) loadFound.onclick = () => finishSessionRestore();
+}
+
+function onRelinkPicked(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (!pendingSession || !files.length) return;
+  matchSessionFiles(pendingSession.session.tracks, files, pendingSession.matched);
+  pendingSession.tried = true;
+  if (pendingSession.matched.size === pendingSession.session.tracks.length) finishSessionRestore();
+  else renderSessionPanel();
+}
+relinkFolderInput.addEventListener('change', onRelinkPicked);
+relinkFilesInput.addEventListener('change', onRelinkPicked);
+
+/** How many trailing path segments two paths share (case-insensitive). */
+function pathSuffixScore(a, b) {
+  const pa = String(a || '').toLowerCase().split(/[\\/]/).filter(Boolean);
+  const pb = String(b || '').toLowerCase().split(/[\\/]/).filter(Boolean);
+  let n = 0;
+  while (n < pa.length && n < pb.length && pa[pa.length - 1 - n] === pb[pb.length - 1 - n]) n++;
+  return n;
+}
+
+function matchSessionFiles(entries, files, matched) {
+  const byName = new Map();
+  for (const f of files) {
+    const key = f.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(f);
+  }
+  entries.forEach((entry, i) => {
+    if (matched.has(i)) return;
+    const candidates = byName.get(String(entry.name || '').toLowerCase());
+    if (!candidates) return;
+    let best = null, bestScore = -1;
+    for (const f of candidates) {
+      const score = pathSuffixScore(entry.path || entry.name, f.webkitRelativePath || f.name) * 2 +
+                    (entry.size && f.size === entry.size ? 1 : 0);
+      if (score > bestScore) { best = f; bestScore = score; }
+    }
+    matched.set(i, best);
+  });
+}
+
+async function finishSessionRestore() {
+  const { session, matched } = pendingSession;
+  pendingSession = null;
+  sessionPanel.style.display = 'none';
+
+  const order = [...matched.keys()].sort((a, b) => a - b);
+  const files = order.map(i => matched.get(i));
+  const metas = order.map(i => session.tracks[i]);
+  const st = session.settings || {};
+
+  clearAll();
+  nextColorIdx = 0;
+  applySessionControls(st);
+  const { loaded } = files.length ? await handleFiles(files, metas) : { loaded: 0 };
+  await applySessionView(st);
+
+  const total = session.tracks.length;
+  if (loaded < total)
+    setLoadStatus(`Session restored with ${loaded} of ${total} sounds.`, 'error');
+  else
+    setLoadStatus(`Session restored (${total} sound${total > 1 ? 's' : ''}).`);
+}
+
+/** Settings that must be in place before the sounds are analysed. */
+function applySessionControls(st) {
+  if (typeof st.logScale === 'boolean') { chkLogScale.checked = st.logScale; isLogScale = st.logScale; }
+  if (typeof st.envelope === 'boolean') chkEnvelope.checked = st.envelope;
+  if (['LPC', 'Cepstrum', 'Both'].includes(st.envMethod)) envMethod = st.envMethod;
+  if (Number.isFinite(st.lpcOrder)) {
+    lpcOrderSlider.value = String(st.lpcOrder);
+    lpcOrderVal.textContent = lpcOrderSlider.value;
+  }
+  if (Number.isFinite(st.cepOrder)) {
+    cepOrderSlider.value = String(st.cepOrder);
+    cepOrderVal.textContent = cepOrderSlider.value;
+  }
+  if (typeof st.showPeaks === 'boolean') chkPeaks.checked = st.showPeaks;
+  syncEnvControls();
+}
+
+/** Zoom, mode and cursor — applied once the sounds are loaded. */
+async function applySessionView(st) {
+  const v = st.view || {};
+  viewFMin = Number.isFinite(v.fMin) ? v.fMin : null;
+  viewFMax = Number.isFinite(v.fMax) ? v.fMax : null;
+  if (v.dbUserSet && Number.isFinite(v.dbMin) && Number.isFinite(v.dbMax)) {
+    viewDbMin = v.dbMin; viewDbMax = v.dbMax; dbUserSet = true;
+  } else {
+    dbUserSet = false;
+    fitDbRange();
+  }
+  const mode = ['live', 'scroll', 'static'].includes(st.mode) ? st.mode : 'live';
+  await setMode(mode);
+  if (mode === 'scroll' && Number.isFinite(st.position) && tracks.length) {
+    setPosition(st.position, { analyze: false });
+    computeScrollAnalysis();
+    drawSpectrum();
+  }
+}
+
+// The last session is also kept in this browser, and offered on the next visit.
+window.addEventListener('pagehide', () => {
+  try {
+    if (tracks.length) localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(buildSession()));
+  } catch (e) {}
+});
+
+function offerLastSession() {
+  let session = null;
+  try {
+    const text = localStorage.getItem(LAST_SESSION_KEY);
+    if (text) session = parseSession(text);
+  } catch (e) {}
+  if (session && session.tracks.length) startSessionRestore(session, 'Last session', true);
+}
+
+// ─── RESET ───────────────────────────────────────────────────
+// Back to a blank page: no sounds, default settings, no remembered session.
+// Session .json files saved on disk are not touched.
+document.getElementById('btnReset').addEventListener('click', async () => {
+  if ((tracks.length || pendingSession) &&
+      !confirm('Reset?\n\nAll loaded sounds are removed, the session remembered by the browser is ' +
+               'forgotten and every setting returns to its default.\n\nSession files (.json) saved ' +
+               'on your computer are not affected.')) return;
+  pendingSession = null;
+  sessionPanel.style.display = 'none';
+  try { localStorage.removeItem(LAST_SESSION_KEY); } catch (e) {}
+  clearAll();
+  nextColorIdx = 0;
+  applySessionControls({ logScale: false, envelope: false, envMethod: 'LPC',
+                         lpcOrder: 32, cepOrder: 80, showPeaks: true });
+  await applySessionView({});
+  setLoadStatus('Reset.');
+});
+
+// ─── PLAYBACK ────────────────────────────────────────────────
+btnPlay.addEventListener('click',   startPlayback);
+btnPause.addEventListener('click',  pausePlayback);
+btnResume.addEventListener('click', resumePlayback);
+btnStop.addEventListener('click',   stopPlayback);
+btnClear.addEventListener('click',  clearAll);
+
+function _stopSources() {
+  tracks.forEach(t => {
+    t.sourceNodes.forEach(s => { try { s.stop(); } catch(e){} });
+    t.sourceNodes = [];
+  });
+  analyserNodes = [];
+}
+
+function _createSources(offset) {
+  analyserNodes = [];
+  tracks.forEach(t => {
+    const source  = audioCtx.createBufferSource();
+    source.buffer = t.buffer;
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.82;
+    analyser.minDecibels = -100;
+    analyser.maxDecibels = 0;
+    source.connect(analyser);
+    analyser.connect(t.gainNode);
+    source.start(0, offset);
+    t.sourceNodes = [source];
+    analyserNodes.push(analyser);
+  });
+}
+
+function startPlayback() {
+  // Scroll and static are silent modes — nothing to play
+  if (currentMode !== 'live' || tracks.length === 0) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  _stopSources();
+  pauseOffset = 0;
+  _createSources(0);
+  startTime = audioCtx.currentTime;
+  isPlaying = true; isPaused = false;
+  _scheduleStop(Math.max(...tracks.map(t => t.duration)));
+  updateStatus(); updateUI();
+}
+
+function pausePlayback() {
+  if (!isPlaying || isPaused) return;
+  pauseOffset = audioCtx.currentTime - startTime;
+  _stopSources();
+  isPaused = true;
+  updateStatus(); updateUI();
+}
+
+function resumePlayback() {
+  if (!isPaused) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  _createSources(pauseOffset);
+  startTime = audioCtx.currentTime - pauseOffset;
+  isPaused = false;
+  const remaining = Math.max(...tracks.map(t => t.duration)) - pauseOffset;
+  if (remaining > 0) _scheduleStop(remaining);
+  updateStatus(); updateUI();
+}
+
+function stopPlayback() {
+  _stopSources();
+  isPlaying = false; isPaused = false; pauseOffset = 0;
+  setPosition(0, { analyze: false });
+  updateStatus(); updateUI();
+}
+
+function clearAll() {
+  if (isPlaying || isPaused) stopPlayback();
+  tracks.forEach(t => { try { t.gainNode.disconnect(); } catch(e){} });
+  tracks = []; staticFreqs = []; staticMags = [];
+  staticSegments = []; staticEnvelopes = [];
+  trackPeaksText = [];
+  renderPeaksPanel();
+  scrollPosition = 0;
+  onTrackSetChanged();
+  drawEmpty();
+}
+
+function _scheduleStop(durationSec) {
+  setTimeout(() => { if (isPlaying && !isPaused) stopPlayback(); }, durationSec * 1000 + 300);
+}
+
+function updateStatus() {
+  if (isPlaying && !isPaused) {
+    statusBadge.className = 'status-badge playing';
+    statusBadge.innerHTML = '<span class="status-dot"></span> Playing';
+  } else if (isPaused) {
+    statusBadge.className = 'status-badge paused';
+    statusBadge.innerHTML = '<span class="status-dot"></span> Paused';
+  } else {
+    statusBadge.className = 'status-badge stopped';
+    statusBadge.innerHTML = '<span class="status-dot"></span> Stopped';
+  }
+}
+
+// ─── REMOVE TRACK ────────────────────────────────────────────
+async function removeTrack(index) {
+  if (isPlaying || isPaused) stopPlayback();
+  try { tracks[index].gainNode.disconnect(); } catch(e){}
+  tracks.splice(index, 1);
+  staticFreqs = []; staticMags = []; staticSegments = []; staticEnvelopes = [];
+  await onTrackSetChanged();
+  if (tracks.length === 0) { trackPeaksText = []; renderPeaksPanel(); drawEmpty(); }
+}
+
+// ─── TRACK VISIBILITY ────────────────────────────────────────
+// Hiding a track also mutes it; showing it again restores its volume.
+function toggleTrackVisible(index, visible) {
+  if (!tracks[index]) return;
+  tracks[index].visible = visible;
+  applyTrackGain(tracks[index]);
+  drawWaveform();     // the overview only shows visible files
+  updateUI();
+  if (!isPlaying || isPaused) drawSpectrum();
+}
+
+// ─── VOLUME ──────────────────────────────────────────────────
+/** What the track should sound at: its slider, or silence when hidden. */
+function applyTrackGain(t) {
+  t.gainNode.gain.setValueAtTime(t.visible ? t.volume : 0, audioCtx.currentTime);
+}
+
+function updateVolume(index, value) {
+  if (!tracks[index]) return;
+  tracks[index].volume = value;
+  applyTrackGain(tracks[index]);
+  if (!isPlaying || isPaused) drawSpectrum();   // live mode redraws each frame
+}
+
+// ─── UI UPDATE ───────────────────────────────────────────────
+function updateUI() {
+  const has  = tracks.length > 0;
+  const live = currentMode === 'live';
+  btnPlay.disabled   = !has || !live;
+  btnPause.disabled  = !live || !isPlaying || isPaused;
+  btnResume.disabled = !live || !isPaused;
+  btnStop.disabled   = !live || (!isPlaying && !isPaused);
+  btnClear.disabled  = !has;
+  btnSaveSession.disabled = !has;
+  emptyState.style.display = has ? 'none' : 'flex';
+  waveEmpty.style.display  = has ? 'none' : 'flex';
+
+  // The slider only steers the analysis in scroll mode; elsewhere it is a
+  // read-only position display.
+  positionSlider.disabled = !has || currentMode !== 'scroll';
+  waveContainer.classList.toggle('seekable', has && currentMode === 'scroll');
+
+  trackList.innerHTML = '';
+  tracks.forEach((t, i) => {
+    const div = document.createElement('div');
+    div.className = 'track-item' + (t.visible ? '' : ' track-off');
+    div.style.borderLeftColor = COLORS[t.colorIdx];
+    div.innerHTML = `
+      <div class="track-header">
+        <input type="checkbox" class="track-vis" ${t.visible ? 'checked' : ''}
+               title="Show in plot and play (unchecked = hidden and muted)" onchange="toggleTrackVisible(${i}, this.checked)">
+        <div class="track-name" title="${esc(t.name)}">${esc(t.name)}</div>
+        <button class="btn-x" title="Remove" onclick="removeTrack(${i})">×</button>
+      </div>
+      <div class="track-controls">
+        <label>Vol</label>
+        <input type="range" min="0" max="2" step="0.01" value="${t.volume}"
+          oninput="updateVolume(${i},parseFloat(this.value));this.nextElementSibling.textContent=parseFloat(this.value).toFixed(2)">
+        <span class="vol-val">${t.volume.toFixed(2)}</span>
+      </div>`;
+    trackList.appendChild(div);
+  });
+
+  if (has) {
+    const maxDur = Math.max(...tracks.map(t => t.duration));
+    durationDisplay.textContent = '/ ' + fmtTime(maxDur);
+  }
+}
+
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2,'0')}:${s.toFixed(3).padStart(6,'0')}`;
+}
+
+// ─── MODE TOGGLE ─────────────────────────────────────────────
+async function setMode(mode) {
+  // Leaving live always silences the transport first
+  if (mode !== 'live' && (isPlaying || isPaused)) stopPlayback();
+
+  currentMode = mode;
+  for (const m of ['live', 'scroll', 'static'])
+    document.getElementById('mode' + m[0].toUpperCase() + m.slice(1))
+            .classList.toggle('active', m === mode);
+
+  if (mode === 'static') {
+    // Point the cursor at what static mode actually analyses
+    setPosition(totalDuration() / 2, { analyze: false });
+  } else if (mode === 'live') {
+    setPosition(0, { analyze: false });
+  }
+  await recomputeOffline();
+
+  updateUI();
+  drawPlayhead();
+  drawSpectrum();
+}
+
+/** Re-run whichever offline analysis the current mode needs. */
+async function recomputeOffline() {
+  if (!tracks.length) return;
+  if (currentMode === 'static') await computeStaticAnalysis();
+  else if (currentMode === 'scroll') computeScrollAnalysis();
+}
+
+async function onTrackSetChanged() {
+  const duration = totalDuration();
+  positionSlider.max = String(Math.max(duration, 0.001));
+  scrubDuration.textContent = fmtTime(duration);
+  if (scrollPosition > duration) scrollPosition = duration;
+
+  for (const t of tracks) if (!t.peaks) computeTrackPeaks(t);
+  fitDbRange();
+  resizeWaveCanvases();
+  drawWaveform();
+  setPosition(scrollPosition, { analyze: false });
+
+  await recomputeOffline();
+  updateUI();
+  if (!isPlaying || isPaused) drawSpectrum();
+}
+
+chkLogScale.addEventListener('change', () => {
+  isLogScale = chkLogScale.checked;
+  resetView();          // linear and log defaults differ, so start fresh
+});
+
+chkEnvelope.addEventListener('change', () => {
+  syncEnvControls();
+  refreshEnvelopes();
+});
+
+envMethodSeg.addEventListener('click', e => {
+  const btn = e.target.closest('button[data-method]');
+  if (!btn) return;
+  envMethod = btn.dataset.method;
+  // Picking a method implies you want envelopes, as in SfCompare_v4.py
+  if (!chkEnvelope.checked) chkEnvelope.checked = true;
+  syncEnvControls();
+  refreshEnvelopes();
+});
+
+lpcOrderSlider.addEventListener('input', () => {
+  lpcOrderVal.textContent = lpcOrderSlider.value;
+  scheduleEnvelopeRefresh();
+});
+cepOrderSlider.addEventListener('input', () => {
+  cepOrderVal.textContent = cepOrderSlider.value;
+  scheduleEnvelopeRefresh();
+});
+chkPeaks.addEventListener('change', () => { if (!isPlaying || isPaused) drawSpectrum(); });
+
+function activeMethods() {
+  return envMethod === 'Both' ? ['LPC', 'Cepstrum'] : [envMethod];
+}
+
+function lpcOrder() { return parseInt(lpcOrderSlider.value, 10); }
+function cepOrder() { return parseInt(cepOrderSlider.value, 10); }
+
+/** Show the envelope block, and only the order slider(s) in use. */
+function syncEnvControls() {
+  const on = chkEnvelope.checked;
+  envControls.classList.toggle('hidden', !on);
+  const methods = activeMethods();
+  lpcOrderRow.classList.toggle('hidden', !methods.includes('LPC'));
+  cepOrderRow.classList.toggle('hidden', !methods.includes('Cepstrum'));
+  [...envMethodSeg.querySelectorAll('button')].forEach(b =>
+    b.classList.toggle('active', b.dataset.method === envMethod));
+}
+
+/** Envelopes changed: static mode needs a recompute, live mode redraws itself. */
+function refreshEnvelopes() {
+  if (currentMode !== 'live' && tracks.length > 0) computeStaticEnvelopes();
+  if (!isPlaying || isPaused) drawSpectrum();
+}
+
+let envRefreshTimer = null;
+function scheduleEnvelopeRefresh() {
+  clearTimeout(envRefreshTimer);
+  envRefreshTimer = setTimeout(refreshEnvelopes, 80);
+}
+
+// ─── POSITION, WAVEFORM OVERVIEW & SCROLL MODE ───────────────
+
+function totalDuration() {
+  return tracks.length ? Math.max(...tracks.map(t => t.duration)) : 0;
+}
+
+/** The slice of audio the current mode analyses, in seconds. */
+function analysisSpan(position) {
+  if (currentMode === 'static')
+    return { left: position - STATIC_HALF_WINDOW, width: 2 * STATIC_HALF_WINDOW };
+  const width = (currentMode === 'scroll' ? SCROLL_WINDOW : LIVE_CHUNK) / audioCtx.sampleRate;
+  return { left: position - width / 2, width };
+}
+
+/**
+ * Move the cursor: slider, both time readouts, progress bar and playhead.
+ * `analyze: false` skips the re-analysis — the live loop passes it because
+ * it is already drawing its own frame.
+ */
+function setPosition(position, { analyze = true } = {}) {
+  const duration = totalDuration();
+  scrollPosition = Math.max(0, Math.min(position, duration));
+
+  if (!sliderDragging) positionSlider.value = String(scrollPosition);
+  scrubTime.textContent   = fmtTime(scrollPosition);
+  timeDisplay.textContent = fmtTime(scrollPosition);
+  progressBar.style.width = (duration ? Math.min(scrollPosition / duration * 100, 100) : 0) + '%';
+
+  drawPlayhead();
+  if (analyze && currentMode === 'scroll') scheduleScrollAnalysis();
+}
+
+/** Coalesce scrub events — one analysis per ~25 ms of dragging. */
+function scheduleScrollAnalysis() {
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => {
+    computeScrollAnalysis();
+    drawSpectrum();
+  }, 25);
+}
+
+positionSlider.addEventListener('input', () => setPosition(parseFloat(positionSlider.value)));
+positionSlider.addEventListener('pointerdown', () => { sliderDragging = true; });
+window.addEventListener('pointerup', () => { sliderDragging = false; waveSeeking = false; });
+
+// Click or drag the waveform to move the scroll cursor
+function seekFromWave(e) {
+  const duration = totalDuration();
+  if (!duration) return;
+  const rect = waveOverlay.getBoundingClientRect();
+  setPosition((e.clientX - rect.left) / rect.width * duration);
+}
+waveOverlay.addEventListener('pointerdown', e => {
+  if (currentMode !== 'scroll' || !tracks.length) return;
+  waveSeeking = true;
+  waveOverlay.setPointerCapture(e.pointerId);
+  seekFromWave(e);
+});
+waveOverlay.addEventListener('pointermove', e => { if (waveSeeking) seekFromWave(e); });
+
+/**
+ * Min/max per column — the shape of the sound at a glance, without drawing
+ * millions of samples.  Computed once per track, at load.
+ */
+function computeTrackPeaks(t) {
+  const data = t.buffer.getChannelData(0);
+  const step = Math.max(1, Math.floor(data.length / WAVE_COLUMNS));
+  const cols = Math.floor(data.length / step);
+  const lo = new Float32Array(cols), hi = new Float32Array(cols);
+  let peak = 0;
+  for (let c = 0; c < cols; c++) {
+    let mn = Infinity, mx = -Infinity;
+    const end = (c + 1) * step;
+    for (let i = c * step; i < end; i++) {
+      const v = data[i];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    lo[c] = mn; hi[c] = mx;
+    if (-mn > peak) peak = -mn;
+    if (mx > peak) peak = mx;
+  }
+  t.peaks = { lo, hi, step, sr: t.buffer.sampleRate, peak };
+}
+
+function resizeWaveCanvases() {
+  for (const c of [waveCanvas, waveOverlay]) {
+    c.width  = waveContainer.clientWidth  * devicePixelRatio;
+    c.height = waveContainer.clientHeight * devicePixelRatio;
+  }
+  wctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  octx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+
+/** The static layer: one peak envelope per visible track. */
+function drawWaveform() {
+  const W = waveCanvas.width / devicePixelRatio;
+  const H = waveCanvas.height / devicePixelRatio;
+  wctx.clearRect(0, 0, W, H);
+
+  const duration = totalDuration();
+  const visible = tracks.filter(t => t.visible && t.peaks);
+  if (!duration || !visible.length) return;
+
+  const peak = Math.max(1e-6, ...visible.map(t => t.peaks.peak));
+  const mid = H / 2;
+  const scale = (H / 2 - 3) / peak;
+
+  for (const t of visible) {
+    const { lo, hi, step, sr } = t.peaks;
+    wctx.beginPath();
+    for (let c = 0; c < lo.length; c++) {
+      const x = Math.round((c * step / sr) / duration * W) + 0.5;
+      wctx.moveTo(x, mid - hi[c] * scale);
+      wctx.lineTo(x, mid - lo[c] * scale);
+    }
+    wctx.strokeStyle = COLORS[t.colorIdx];
+    wctx.globalAlpha = 0.55;
+    wctx.lineWidth = 1;
+    wctx.stroke();
+    wctx.globalAlpha = 1;
+  }
+
+  // Zero line
+  wctx.strokeStyle = themeColors.waveZero;
+  wctx.beginPath();
+  wctx.moveTo(0, Math.round(mid) + 0.5);
+  wctx.lineTo(W, Math.round(mid) + 0.5);
+  wctx.stroke();
+}
+
+/** The overlay layer: analysis band + playhead. */
+function drawPlayhead() {
+  const W = waveOverlay.width / devicePixelRatio;
+  const H = waveOverlay.height / devicePixelRatio;
+  octx.clearRect(0, 0, W, H);
+
+  const duration = totalDuration();
+  if (!duration) return;
+
+  const { left, width } = analysisSpan(scrollPosition);
+  const x0 = left / duration * W;
+  const bandWidth = Math.max(width / duration * W, 1.5);
+  octx.fillStyle = themeColors.waveBand;
+  octx.fillRect(x0, 0, bandWidth, H);
+
+  const x = Math.round(scrollPosition / duration * W) + 0.5;
+  octx.strokeStyle = themeColors.playhead;
+  octx.lineWidth = 1;
+  octx.beginPath();
+  octx.moveTo(x, 0); octx.lineTo(x, H);
+  octx.stroke();
+}
+
+// ─── CANVAS / PROGRESS ───────────────────────────────────────
+function resizeCanvas() {
+  const c = canvas.parentElement;
+  canvas.width  = c.clientWidth  * devicePixelRatio;
+  canvas.height = c.clientHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+}
+function onLayoutResize() {
+  resizeCanvas();
+  resizeWaveCanvases();
+  drawWaveform();
+  drawPlayhead();
+  drawSpectrum();
+}
+window.addEventListener('resize', onLayoutResize);
+// Also catch size changes that are not window resizes (sidebar content,
+// zoom level, the waveform strip appearing).
+if (window.ResizeObserver) {
+  let resizeFrame = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(onLayoutResize);
+  }).observe(canvas.parentElement);
+}
+
+// ─── THEME (dark / light) ────────────────────────────────────
+const themeToggle = document.getElementById('themeToggle');
+function syncThemeButton() {
+  const light = document.documentElement.dataset.theme === 'light';
+  themeToggle.textContent = light ? '☾ Dark' : '☀ Light';
+}
+themeToggle.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('sfcompare-theme', next); } catch (e) {}
+  syncThemeButton();
+  readThemeColors();
+  drawWaveform();
+  drawPlayhead();
+  drawSpectrum();
+});
+syncThemeButton();
+resizeCanvas();
+resizeWaveCanvases();
+
+progressContainer.addEventListener('click', e => {
+  if (!tracks.length) return;
+  const ratio = (e.clientX - progressContainer.getBoundingClientRect().left) / progressContainer.offsetWidth;
+  const position = ratio * totalDuration();
+  setPosition(position);
+  // In live mode the transport follows; the other modes are silent
+  if (currentMode === 'live') {
+    pauseOffset = position;
+    if (isPlaying && !isPaused) {
+      _stopSources();
+      _createSources(pauseOffset);
+      startTime = audioCtx.currentTime - pauseOffset;
+    }
+  }
+});
+
+// ─── ANIMATION LOOP ──────────────────────────────────────────
+const VIZ_INTERVAL_MS = 33;   // ~30 fps
+let lastDrawMs = 0;
+
+function animationLoop() {
+  requestAnimationFrame(animationLoop);
+  if (isPlaying && !isPaused && tracks.length) {
+    // Keep the slider, readouts and playhead in step with playback
+    setPosition(audioCtx.currentTime - startTime, { analyze: false });
+  }
+  // Freeze canvas when paused — only redraw when playing or stopped.
+  // Capped to ~30 fps (VIZ_INTERVAL_MS in the Python app): envelope fitting
+  // is far too costly to redo every vsync.
+  const now = performance.now();
+  if (!isPaused && now - lastDrawMs >= VIZ_INTERVAL_MS) {
+    lastDrawMs = now;
+    drawSpectrum();
+  }
+}
+
+// ─── X-AXIS HELPERS ──────────────────────────────────────────
+// freqRange mirrors SfCompare_v3.py's toggle_scale(): linear view is
+// (20, 10000) Hz, log view is (20, nyquist) Hz — both start at 20 Hz
+// so the inaudible sub-20Hz range never wastes plot space.
+function defaultFreqRange(nyquist) {
+  return isLogScale
+    ? { fMin: FREQ_MIN, fMax: nyquist }
+    : { fMin: FREQ_MIN, fMax: Math.min(LINEAR_FREQ_MAX, nyquist) };
+}
+
+// The visible window: the default above until zoom/pan overrides it.
+function freqRange(nyquist) {
+  const d = defaultFreqRange(nyquist);
+  return {
+    fMin: viewFMin === null ? d.fMin : viewFMin,
+    fMax: viewFMax === null ? d.fMax : viewFMax
+  };
+}
+
+function resetView() {
+  viewFMin = null; viewFMax = null;
+  dbUserSet = false;
+  fitDbRange();
+  if (!isPlaying || isPaused) drawSpectrum();
+}
+
+/** Loudest level of a track's averaged spectrum, cached per track. */
+function trackRefDb(t) {
+  if (t.refDb !== undefined) return t.refDb;
+  const data = t.buffer.getChannelData(0);
+  const nfft = 4096, hop = nfft >> 1, half = nfft / 2 + 1;
+  const power = new Float64Array(half);
+  let frames = 0;
+  for (let start = 0; start + nfft <= data.length && frames < 200; start += hop, frames++) {
+    const m = realFFT(data.subarray(start, start + nfft), nfft);
+    for (let k = 0; k < half; k++) power[k] += Math.pow(10, m[k] / 10);
+  }
+  if (frames === 0) { t.refDb = null; return null; }
+  let mx = 0;
+  for (let k = 0; k < half; k++) if (power[k] > mx) mx = power[k];
+  t.refDb = 10 * Math.log10(mx / frames + 1e-20);
+  return t.refDb;
+}
+
+/** Put the top of the dB axis just above the loudest track, DB_SPAN deep. */
+function fitDbRange() {
+  if (dbUserSet) return;
+  let ref = -Infinity;
+  for (const t of tracks) {
+    const r = trackRefDb(t);
+    if (r !== null && r > ref) ref = r;
+  }
+  if (!isFinite(ref)) { viewDbMin = DB_MIN; viewDbMax = 0; return; }
+  viewDbMax = Math.min(10, Math.ceil((ref + 6) / 10) * 10);
+  viewDbMin = viewDbMax - DB_SPAN;
+}
+
+function xToFreq(x, plotLeft, plotW, fMin, fMax) {
+  const t = (x - plotLeft) / plotW;
+  if (isLogScale) {
+    const lo = Math.log10(fMin), hi = Math.log10(fMax);
+    return Math.pow(10, lo + t * (hi - lo));
+  }
+  return fMin + t * (fMax - fMin);
+}
+
+function yToDb(y, pB, pH) {
+  return viewDbMin + (pB - y) / pH * (viewDbMax - viewDbMin);
+}
+
+function fmtFreq(f) {
+  if (f >= 10000) return (f / 1000).toFixed(0) + 'k';
+  if (f >= 1000)  return (f / 1000).toFixed(f % 1000 === 0 ? 0 : 1) + 'k';
+  return f >= 100 ? f.toFixed(0) : f.toFixed(f < 10 ? 1 : 0);
+}
+
+function mapX(freq, plotLeft, plotW, fMin, fMax) {
+  if (isLogScale) {
+    const lo = Math.log10(fMin), hi = Math.log10(fMax);
+    return plotLeft + (Math.log10(Math.max(freq, fMin)) - lo) / (hi - lo) * plotW;
+  }
+  return plotLeft + (freq - fMin) / (fMax - fMin) * plotW;
+}
+
+// Grid ticks follow the visible window, so zooming keeps a usable axis
+// instead of the fixed decades the first version drew.
+function freqTicks(fMin, fMax) {
+  const out = [];
+  if (isLogScale) {
+    const d0 = Math.floor(Math.log10(fMin)), d1 = Math.ceil(Math.log10(fMax));
+    for (let d = d0; d <= d1; d++)
+      for (const m of [1, 2, 5]) {
+        const f = m * Math.pow(10, d);
+        if (f >= fMin && f <= fMax) out.push(f);
+      }
+  } else {
+    const raw = (fMax - fMin) / 8;
+    const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = ([1, 2, 5, 10].find(m => raw <= m * pow) || 10) * pow;
+    for (let f = Math.ceil(fMin / step) * step; f <= fMax; f += step) out.push(f);
+  }
+  return out;
+}
+
+function dbTicks(dbMin, dbMax) {
+  const span = dbMax - dbMin;
+  const step = [1, 2, 5, 10, 20, 25, 50, 100].find(x => span / x <= 9) || 200;
+  const out = [];
+  for (let d = Math.ceil(dbMin / step) * step; d <= dbMax; d += step) out.push(d);
+  return out;
+}
+
+function drawGrid(pL, pT, pW, pH, fMin, fMax) {
+  const pR = pL + pW, pB = pT + pH;
+  ctx.save();
+  ctx.strokeStyle = themeColors.grid;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 4]);          // dashed, as in the matplotlib plot
+  ctx.font = '10px system-ui';
+
+  ctx.textAlign = 'center';
+  freqTicks(fMin, fMax).forEach(f => {
+    // +0.5 keeps a 1px line on the pixel grid instead of smearing over two
+    const x = Math.round(mapX(f, pL, pW, fMin, fMax)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, pT); ctx.lineTo(x, pB); ctx.stroke();
+    ctx.fillStyle = themeColors.axisText;
+    ctx.fillText(fmtFreq(f), x, pB + 14);
+  });
+
+  ctx.textAlign = 'right';
+  dbTicks(viewDbMin, viewDbMax).forEach(db => {
+    const y = Math.round(dbToY(db, pB, pH)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(pL, y); ctx.lineTo(pR, y); ctx.stroke();
+    ctx.fillStyle = themeColors.axisText; ctx.fillText(String(Math.round(db)), pL - 6, y + 4);
+  });
+  ctx.restore();
+
+  // Axis titles, as in the matplotlib plot
+  ctx.fillStyle = themeColors.axisTitle; ctx.textAlign = 'center';
+  ctx.fillText('Frequency (Hz)', pL + pW / 2, pB + 32);
+  ctx.save();
+  ctx.translate(16, pT + pH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('Magnitude (dB)', 0, 0);
+  ctx.restore();
+}
+
+// ─── SPECTRUM DRAWING ────────────────────────────────────────
+function drawSpectrum() {
+  drawnPeaks = [];
+  trackPeaksText = tracks.map(() => []);   // filled per method by drawPeaks
+  const W = canvas.width / devicePixelRatio;
+  const H = canvas.height / devicePixelRatio;
+  ctx.clearRect(0, 0, W, H);
+  if      (currentMode === 'live' && analyserNodes.length)  drawLiveSpectrum(W, H);
+  else if (currentMode !== 'live' && staticFreqs.length)    drawOfflineSpectrum(W, H);
+  else if (tracks.length)                                   drawIdleSpectrum(W, H);
+  renderPeaksPanel();
+}
+
+function renderPeaksPanel() {
+  if (!chkPeaks.checked || tracks.length === 0) {
+    peaksSection.style.display = 'none';
+    return;
+  }
+  peaksSection.style.display = 'block';
+  peaksPanel.innerHTML = tracks.map((t, i) => {
+    const groups = trackPeaksText[i] || [];
+    const body = groups.length
+      ? groups.map(g =>
+          (g.method ? `<div class="peak-method">${g.method}</div>` : '') +
+          (g.lines.length
+            ? g.lines.map(l => `<div class="peak-line">${l}</div>`).join('')
+            : `<div class="peak-line peak-empty">—</div>`)
+        ).join('')
+      : `<div class="peak-line peak-empty">—</div>`;
+    return `<div class="peak-track">
+      <div class="peak-track-name" style="color:${COLORS[t.colorIdx]}">${esc(t.name)}${t.visible ? '' : ' (hidden)'}</div>
+      ${body}
+    </div>`;
+  }).join('');
+}
+
+function plotBounds(W, H) {
+  return { pL: 60, pT: 30, pR: W - 20, pB: H - 50,
+           pW: W - 80, pH: H - 80 };
+}
+
+function freqSmooth(data, winHalf) {
+  const out = new Float32Array(data.length);
+  for (let i = 0; i < data.length; i++) {
+    let sum = 0, cnt = 0;
+    for (let j = Math.max(0, i - winHalf); j <= Math.min(data.length - 1, i + winHalf); j++) {
+      sum += data[j]; cnt++;
+    }
+    out[i] = sum / cnt;
+  }
+  return out;
+}
+
+/**
+ * The volume slider, in dB.  Analysis runs on the unscaled audio (the live
+ * analysers sit before the gain node), and scaling a signal by v shifts its
+ * spectrum and envelopes by exactly 20·log10(v) — so the level is applied
+ * at draw time, as the Python app gets it by scaling the samples first.
+ */
+function volumeDb(t) {
+  return t ? 20 * Math.log10(Math.max(t.volume, 1e-5)) : 0;
+}
+
+function shiftDb(mags, db) {
+  if (db === 0) return mags;
+  const out = new Float32Array(mags.length);
+  for (let i = 0; i < mags.length; i++) out[i] = mags[i] + db;
+  return out;
+}
+
+function drawLiveSpectrum(W, H) {
+  const { pL, pT, pW, pH } = plotBounds(W, H);
+  const nyquist = audioCtx.sampleRate / 2;
+  const { fMin, fMax } = freqRange(nyquist);
+  drawGrid(pL, pT, pW, pH, fMin, fMax);
+
+  const nTracks = Math.min(analyserNodes.length, tracks.length);
+  for (let ti = 0; ti < nTracks; ti++) {
+    if (!tracks[ti].visible) continue;
+    const an   = analyserNodes[ti];
+    const bLen = an.frequencyBinCount;
+    const raw  = new Float32Array(bLen);
+    an.getFloatFrequencyData(raw);  // accurate dB values directly
+
+    const freqs = new Float32Array(bLen);
+    for (let i = 0; i < bLen; i++) freqs[i] = (i / bLen) * nyquist;
+    const color = COLORS[tracks[ti].colorIdx];
+    const gain  = volumeDb(tracks[ti]);
+
+    if (!chkEnvelope.checked) {
+      drawLine(freqs, shiftDb(freqSmooth(raw, 3), gain), pL, pT, pW, pH, color, fMin, fMax, ti, null, false);
+      continue;
+    }
+
+    // Envelope shapes are peak-normalised, so lift them onto the real
+    // spectrum's level before drawing.
+    const timeData = new Float32Array(an.fftSize);
+    an.getFloatTimeDomainData(timeData);
+    let maxRaw = -Infinity;
+    for (let i = 0; i < bLen; i++) if (raw[i] > maxRaw) maxRaw = raw[i];
+
+    const methods = activeMethods();
+    methods.forEach((method, mi) => {
+      const shape  = envelopeShape(timeData, method, an.fftSize);
+      const dbData = new Float32Array(bLen);
+      for (let i = 0; i < bLen; i++) dbData[i] = shape[i] + maxRaw + gain;
+      drawLine(freqs, dbData, pL, pT, pW, pH, color, fMin, fMax, ti,
+               methods.length > 1 ? method : null, mi > 0);
+    });
+  }
+}
+
+/** Scroll and static both draw from the same precomputed arrays. */
+function drawOfflineSpectrum(W, H) {
+  const { pL, pT, pW, pH } = plotBounds(W, H);
+  const nyquist = audioCtx.sampleRate / 2;
+  const { fMin, fMax } = freqRange(nyquist);
+  drawGrid(pL, pT, pW, pH, fMin, fMax);
+
+  for (let ti = 0; ti < staticFreqs.length; ti++) {
+    if (!staticFreqs[ti]) continue;
+    if (tracks[ti] && !tracks[ti].visible) continue;
+    const col = tracks[ti] ? COLORS[tracks[ti].colorIdx] : COLORS[ti % COLORS.length];
+    const env = staticEnvelopes[ti];
+    const gain = volumeDb(tracks[ti]);
+
+    if (!chkEnvelope.checked || !env) {
+      drawLine(staticFreqs[ti], shiftDb(staticMags[ti], gain), pL, pT, pW, pH, col, fMin, fMax, ti, null, false);
+      continue;
+    }
+
+    const methods = activeMethods().filter(m => env[m]);
+    methods.forEach((method, mi) => {
+      drawLine(env[method].freqs, shiftDb(env[method].mags, gain), pL, pT, pW, pH, col, fMin, fMax, ti,
+               methods.length > 1 ? method : null, mi > 0);
+    });
+  }
+}
+
+function drawIdleSpectrum(W, H) {
+  const { pL, pT, pW, pH, pR, pB } = { ...plotBounds(W, H),
+    pR: W - 20, pB: H - 50 };
+  const nyquist = audioCtx.sampleRate / 2;
+  const { fMin, fMax } = freqRange(nyquist);
+  const plotBottom = pT + pH;
+  drawGrid(pL, pT, pW, pH, fMin, fMax);
+  tracks.filter(t => t.visible).forEach(t => {
+    ctx.beginPath();
+    ctx.moveTo(pL, plotBottom); ctx.lineTo(pL + pW, plotBottom);
+    ctx.strokeStyle = COLORS[t.colorIdx] + '40';
+    ctx.lineWidth = 1; ctx.setLineDash([4,4]); ctx.stroke(); ctx.setLineDash([]);
+  });
+}
+
+function dbToY(db, pB, pH) {
+  const span = viewDbMax - viewDbMin || 1;
+  // Clamp just *outside* the view: the plot clip then hides whatever falls
+  // off the axis, as matplotlib does, instead of flattening it onto the floor.
+  const v = Math.max(viewDbMin - span * 0.02, Math.min(viewDbMax + span * 0.02, db));
+  return pB - (v - viewDbMin) / span * pH;
+}
+
+/**
+ * Build the spectrum path, aggregating per pixel column.
+ *
+ * Two things matter here.  Values below the floor are *clamped*, never
+ * skipped — skipping them used to leave the curve jumping across every
+ * trough in long straight diagonals, which is what made the plot look
+ * nothing like the matplotlib one.  And where several bins land on the
+ * same pixel (always the case at the top of a log axis) the column is
+ * drawn as its min–max extent instead of overdrawing hundreds of
+ * segments, which is what keeps dense spectra crisp.
+ */
+function buildSpectrumPath(freqs, mags, pL, pW, pB, pH, fMin, fMax) {
+  let started = false;
+  let column = -1, colMin = Infinity, colMax = -Infinity;
+
+  const flush = () => {
+    if (column < 0) return;
+    const x = pL + column;
+    const yTop = dbToY(colMax, pB, pH);
+    const yBottom = dbToY(colMin, pB, pH);
+    if (!started) { ctx.moveTo(x, yTop); started = true; }
+    else ctx.lineTo(x, yTop);
+    if (yBottom !== yTop) ctx.lineTo(x, yBottom);
+  };
+
+  for (let i = 0; i < freqs.length; i++) {
+    const f = freqs[i], v = mags[i];
+    if (f < fMin || f > fMax || !isFinite(v)) continue;
+    const col = Math.round(mapX(f, pL, pW, fMin, fMax) - pL);
+    if (col !== column) {
+      flush();
+      column = col; colMin = v; colMax = v;
+    } else {
+      if (v < colMin) colMin = v;
+      if (v > colMax) colMax = v;
+    }
+  }
+  flush();
+  return started;
+}
+
+function drawLine(freqs, mags, pL, pT, pW, pH, color, fMin, fMax, trackIdx, method, dashed) {
+  const pB = pT + pH;
+
+  // Clip to the plot box so data outside [fMin, fMax] doesn't bleed
+  // into the axis margins.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pL, pT, pW, pH);
+  ctx.clip();
+
+  ctx.beginPath();
+  buildSpectrumPath(freqs, mags, pL, pW, pB, pH, fMin, fMax);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = dashed ? 1.1 : 1.3;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (dashed) ctx.setLineDash([5, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  if (chkPeaks.checked) {
+    const peaks = findPeaks(mags, freqs, fMin, fMax, chkEnvelope.checked);
+    drawPeaks(peaks, pL, pT, pW, pH, color, fMin, fMax, trackIdx, method, dashed);
+  }
+}
+
+function drawPeaks(peaks, pL, pT, pW, pH, color, fMin, fMax, trackIdx, method, dashed) {
+  const pB = pT + pH;
+  // Fewer markers per curve when two methods share the plot
+  const limit = method ? 3 : 5;
+  const top = peaks.slice().sort((a,b) => b.amp - a.amp).slice(0, limit);
+  top.forEach(p => {
+    if (p.amp < viewDbMin || p.amp > viewDbMax) return;   // listed, not drawn
+    const x = mapX(p.freq, pL, pW, fMin, fMax);
+    const y = dbToY(p.amp, pB, pH);
+    // Small, quiet markers — the curve is the subject, not the dots
+    ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI*2);
+    ctx.fillStyle = dashed ? themeColors.markerHollow : color; ctx.fill();
+    ctx.strokeStyle = dashed ? color : themeColors.markerRing;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    drawnPeaks.push({ x, y, freq: p.freq, amp: p.amp, color, method });
+  });
+  if (trackIdx !== undefined && trackPeaksText[trackIdx]) {
+    trackPeaksText[trackIdx].push({
+      method,
+      lines: top.map(p => `${fmtFreq(p.freq)} Hz, ${p.amp.toFixed(2)} dB`)
+    });
+  }
+}
+
+/**
+ * Peaks as scipy.signal.find_peaks(mags, distance=20, prominence=…) finds
+ * them in SfCompare_v5.py: no absolute level threshold (envelope formants
+ * often sit well below -80 dB), prominence 1 dB for envelopes, none for the
+ * raw spectrum.  Only peaks inside the visible [fMin, fMax] range are kept.
+ */
+function findPeaks(mags, freqs, fMin, fMax, isEnvelope) {
+  const idx = scipyFindPeaks(mags, 20, isEnvelope ? 1 : 0);
+  const peaks = [];
+  for (const i of idx) {
+    if (freqs[i] < fMin || freqs[i] > fMax || !isFinite(mags[i])) continue;
+    peaks.push({ freq: freqs[i], amp: mags[i] });
+  }
+  return peaks;
+}
+
+/** Port of scipy.signal.find_peaks with `distance` and `prominence` only. */
+function scipyFindPeaks(x, distance, minProminence) {
+  const n = x.length;
+  // 1. Local maxima, plateaus reduced to their (left-biased) midpoint
+  let peaks = [];
+  let i = 1;
+  const iMax = n - 1;
+  while (i < iMax) {
+    if (x[i - 1] < x[i]) {
+      let ahead = i + 1;
+      while (ahead < iMax && x[ahead] === x[i]) ahead++;
+      if (x[ahead] < x[i]) {
+        peaks.push((i + ahead - 1) >> 1);
+        i = ahead;
+      }
+    }
+    i++;
+  }
+
+  // 2. Distance: keep higher peaks first, drop neighbours closer than `distance`
+  if (distance > 1 && peaks.length > 1) {
+    const keep = new Uint8Array(peaks.length).fill(1);
+    const order = peaks.map((_, k) => k).sort((a, b) => x[peaks[a]] - x[peaks[b]]);
+    for (let o = order.length - 1; o >= 0; o--) {
+      const j = order[o];
+      if (!keep[j]) continue;
+      for (let k = j - 1; k >= 0 && peaks[j] - peaks[k] < distance; k--) keep[k] = 0;
+      for (let k = j + 1; k < peaks.length && peaks[k] - peaks[j] < distance; k++) keep[k] = 0;
+    }
+    peaks = peaks.filter((_, k) => keep[k]);
+  }
+
+  // 3. Prominence: height above the higher of the two lowest bases, each
+  //    searched until a strictly higher sample (or the array edge)
+  if (minProminence > 0) {
+    peaks = peaks.filter(p => {
+      const h = x[p];
+      let leftMin = h;
+      for (let k = p; k >= 0 && x[k] <= h; k--) if (x[k] < leftMin) leftMin = x[k];
+      let rightMin = h;
+      for (let k = p; k < n && x[k] <= h; k++) if (x[k] < rightMin) rightMin = x[k];
+      return h - Math.max(leftMin, rightMin) >= minProminence;
+    });
+  }
+  return peaks;
+}
+
+function drawEmpty() {
+  ctx.clearRect(0, 0, canvas.width / devicePixelRatio, canvas.height / devicePixelRatio);
+}
+
+// ─── FFT (Cooley-Tukey radix-2, in place) ────────────────────
+// `inverse` mirrors numpy's ifft, including the 1/N scaling, so the
+// cepstrum below matches np.fft.irfft / np.fft.rfft in SfCompare_v4.py.
+// Twiddle factors and bit-reversal indices are the same for every call at a
+// given size, so cache them per N — computing them inside the butterfly loop
+// made the live cepstrum ~20x slower than it needed to be.
+const fftTables = new Map();
+function fftTable(n) {
+  let t = fftTables.get(n);
+  if (t) return t;
+  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
+  for (let k = 0; k < n / 2; k++) {
+    cos[k] = Math.cos(2 * Math.PI * k / n);
+    sin[k] = Math.sin(2 * Math.PI * k / n);
+  }
+  const bits = Math.log2(n) | 0;
+  const rev = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    let r = 0, x = i;
+    for (let b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+    rev[i] = r;
+  }
+  t = { cos, sin, rev };
+  fftTables.set(n, t);
+  return t;
+}
+
+function fftInPlace(re, im, inverse) {
+  const n = re.length;
+  const { cos, sin, rev } = fftTable(n);
+
+  for (let i = 0; i < n; i++) {
+    const r = rev[i];
+    if (r > i) {
+      let t = re[i]; re[i] = re[r]; re[r] = t;
+      t = im[i]; im[i] = im[r]; im[r] = t;
+    }
+  }
+  const sign = inverse ? 1 : -1;
+  for (let half = 1; half < n; half <<= 1) {
+    const step = half << 1;
+    const stride = n / step;          // table index step for this stage
+    for (let i = 0; i < n; i += step) {
+      for (let j = 0; j < half; j++) {
+        const k = j * stride;
+        const wr = cos[k], wi = sign * sin[k];
+        const a = i + j, b = a + half;
+        const ar = re[b], ai = im[b];
+        const vr = ar*wr - ai*wi;
+        const vi = ar*wi + ai*wr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi;
+        re[a] += vr; im[a] += vi;
+      }
+    }
+  }
+  if (inverse) {
+    const inv = 1 / n;
+    for (let i = 0; i < n; i++) { re[i] *= inv; im[i] *= inv; }
+  }
+}
+
+// Scratch buffers, reused across frames so the live loop does not allocate
+// four 4096-point arrays per track per frame.
+const fftScratch = new Map();
+function scratchPair(n, tag) {
+  const key = n + tag;
+  let s = fftScratch.get(key);
+  if (!s) { s = { re: new Float64Array(n), im: new Float64Array(n) }; fftScratch.set(key, s); }
+  else { s.re.fill(0); s.im.fill(0); }
+  return s;
+}
+
+/** Hann-windowed magnitude spectrum of one frame, in dB. */
+function realFFT(signal, nfft) {
+  const len = Math.min(signal.length, nfft);
+  const { re, im } = scratchPair(nfft, 'spec');
+  // Scale by the window sum, as scipy.signal.stft does — dividing by nfft
+  // left every level ~6 dB below the Python app's.
+  let winSum = 0;
+  for (let i = 0; i < len; i++) {
+    const w = 0.5 * (1 - Math.cos(2*Math.PI*i / (len > 1 ? len-1 : 1)));
+    re[i] = signal[i] * w;
+    winSum += w;
+  }
+  fftInPlace(re, im, false);
+  const mags = new Float32Array(nfft/2 + 1);
+  for (let k = 0; k <= nfft/2; k++)
+    mags[k] = 20*Math.log10(Math.sqrt(re[k]*re[k] + im[k]*im[k])/(winSum || 1) + 1e-10);
+  return mags;
+}
+
+// ─── STATIC ANALYSIS (Welch's method — averaged power spectrum) ──────────────
+// Only re-run when the track set changes; changing envelope method or order
+// goes through computeStaticEnvelopes(), which is far cheaper.
+async function computeStaticAnalysis() {
+  staticFreqs = []; staticMags = []; staticSegments = [];
+  const nfft  = 4096;
+  const hop   = nfft >> 1;  // 50 % overlap
+  const half  = nfft / 2 + 1;
+  const MAX_FRAMES = 200;
+
+  for (const t of tracks) {
+    const data = t.buffer.getChannelData(0);
+    const sr   = t.buffer.sampleRate;
+    if (data.length < 512) {
+      staticFreqs.push(null); staticMags.push(null); staticSegments.push(null);
+      continue;
+    }
+
+    // Average power (linear) across overlapping frames
+    const powerAvg = new Float64Array(half);
+    let frameCount = 0;
+    for (let start = 0; start + nfft <= data.length && frameCount < MAX_FRAMES; start += hop) {
+      const frame = data.subarray(start, start + nfft);
+      const magDB = realFFT(frame, nfft);
+      for (let k = 0; k < half; k++) powerAvg[k] += Math.pow(10, magDB[k] / 10);
+      frameCount++;
+    }
+    if (frameCount === 0) {
+      const magDB = realFFT(data, nfft);
+      for (let k = 0; k < half; k++) powerAvg[k] = Math.pow(10, magDB[k] / 10);
+      frameCount = 1;
+    }
+    for (let k = 0; k < half; k++) powerAvg[k] /= frameCount;
+
+    const mags = new Float32Array(half);
+    for (let k = 0; k < half; k++)
+      mags[k] = 10 * Math.log10(powerAvg[k] + 1e-20);
+
+    const freqs = new Float32Array(half);
+    for (let k = 0; k < half; k++) freqs[k] = k * sr / nfft;
+    staticFreqs.push(freqs);
+    staticMags.push(mags);
+
+    // Envelopes are fitted to a ~1 s segment centred on the track, mirroring
+    // compute_static_analysis() in SfCompare_v4.py.
+    const center  = data.length >> 1;
+    const halfWin = sr >> 1;
+    staticSegments.push(data.subarray(Math.max(0, center - halfWin),
+                                      Math.min(data.length, center + halfWin)));
+  }
+
+  computeStaticEnvelopes();
+}
+
+// ─── SCROLL ANALYSIS (one window at the slider position) ─────────────────────
+// Live mode's instantaneous view, driven by hand: a single FFT frame instead
+// of the Welch average, then the same envelope machinery.
+function computeScrollAnalysis() {
+  staticFreqs = []; staticMags = []; staticSegments = [];
+  const nfft = 4096;
+  const half = nfft / 2 + 1;
+
+  for (const t of tracks) {
+    const data = t.buffer.getChannelData(0);
+    const sr   = t.buffer.sampleRate;
+    if (data.length < 512) {
+      staticFreqs.push(null); staticMags.push(null); staticSegments.push(null);
+      continue;
+    }
+
+    // Window centred on the cursor, clamped to the file
+    const center = Math.round(scrollPosition * sr);
+    let start = center - (SCROLL_WINDOW >> 1);
+    start = Math.max(0, Math.min(start, Math.max(0, data.length - SCROLL_WINDOW)));
+    const segment = data.subarray(start, Math.min(data.length, start + SCROLL_WINDOW));
+
+    const mags  = realFFT(segment, nfft);
+    const freqs = new Float32Array(half);
+    for (let k = 0; k < half; k++) freqs[k] = k * sr / nfft;
+
+    staticFreqs.push(freqs);
+    staticMags.push(mags);
+    staticSegments.push(segment);
+  }
+
+  computeStaticEnvelopes();
+}
+
+// ─── STATIC ENVELOPES (LPC and/or cepstrum, per track) ───────────────────────
+// Each envelope is shape-normalised to 0 dB, then lifted onto the dB axis at
+// the averaged spectrum's peak level — the same placement the Python app uses.
+function computeStaticEnvelopes() {
+  staticEnvelopes = [];
+  const nfft = 4096;
+  const methods = activeMethods();
+
+  for (let ti = 0; ti < staticSegments.length; ti++) {
+    const segment = staticSegments[ti];
+    const freqs   = staticFreqs[ti];
+    const mags    = staticMags[ti];
+    if (!segment || !freqs || !mags) { staticEnvelopes.push(null); continue; }
+
+    let maxMag = -Infinity;
+    for (let i = 0; i < mags.length; i++) if (mags[i] > maxMag) maxMag = mags[i];
+
+    const perMethod = {};
+    for (const method of methods) {
+      const shape = method === 'Cepstrum'
+        ? computeCepstrumEnvelopeShape(segment, cepOrder(), nfft)
+        : computeLPCEnvelopeShape(segment, lpcOrder(), nfft);
+      const placed = new Float32Array(freqs.length);
+      for (let i = 0; i < freqs.length; i++) placed[i] = shape[i] + maxMag;
+      perMethod[method] = { freqs, mags: placed };
+    }
+    staticEnvelopes.push(perMethod);
+  }
+}
+
+// ─── LPC ENVELOPE shape (mirrors SfCompare_v3.py compute_lpc_envelope) ──────
+// Returns a (nfft/2+1)-length array, shape-normalized so its own peak is 0 dB.
+// Caller adds a real-spectrum-derived offset to place it on the dB axis.
+function computeLPCEnvelopeShape(signal, order, nfft) {
+  const half = nfft / 2 + 1;
+  const n = signal.length;
+
+  // Normalize by peak amplitude, apply a full-length Hamming window, then pre-emphasis
+  let maxAbs = 0;
+  for (let i = 0; i < n; i++) { const v = Math.abs(signal[i]); if (v > maxAbs) maxAbs = v; }
+  const norm = maxAbs + 1e-10;
+  const s = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const w = n > 1 ? 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1)) : 1;
+    s[i] = (signal[i] / norm) * w;
+  }
+  const pe = new Float64Array(n);
+  pe[0] = s[0];
+  for (let i = 1; i < n; i++) pe[i] = s[i] - 0.97 * s[i - 1];
+
+  // Full autocorrelation, lags 0..order
+  const r = new Float64Array(order + 1);
+  for (let lag = 0; lag <= order; lag++) {
+    let sum = 0;
+    for (let i = 0; i < n - lag; i++) sum += pe[i] * pe[i + lag];
+    r[lag] = sum;
+  }
+  if (r[0] <= 1e-30) return new Float32Array(half);  // silence: flat shape
+
+  // Levinson-Durbin (equivalent to scipy's solve_toeplitz used in the Python app)
+  const a = new Float64Array(order + 1);
+  a[0] = 1;
+  let e = r[0];
+  for (let i = 1; i <= order; i++) {
+    let lam = 0;
+    for (let j = 1; j < i; j++) lam += a[j] * r[i - j];
+    const ki = -(r[i] + lam) / e;
+    if (Math.abs(ki) >= 1) break;  // stability guard: unstable reflection coefficient → stop
+    const nA = new Float64Array(order + 1);
+    nA[0] = 1;
+    for (let j = 1; j < i; j++) nA[j] = a[j] + ki * a[i - j];
+    nA[i] = ki;
+    for (let j = 0; j <= order; j++) a[j] = nA[j];
+    e *= (1 - ki * ki);
+    if (e <= 1e-30) break;
+  }
+
+  // Frequency response of 1/A(z): -20·log10(|A(e^jω) + 1e-6|).  Zero-padding
+  // the coefficients and taking one FFT is what np.fft.rfft(a, n=nfft) does in
+  // the Python version, and it beats an O(bins × order) DFT by a wide margin.
+  const { re, im } = scratchPair(nfft, 'lpc');
+  for (let j = 0; j <= order; j++) re[j] = a[j];
+  fftInPlace(re, im, false);
+
+  // Then undo the pre-emphasis: the fit describes the emphasised signal,
+  // whose treble is boosted by |1 - 0.97·e^{-jω}| (up to +26 dB at Nyquist).
+  // Left in, it tilts the envelope upwards and invents high-frequency
+  // "formants" where the spectrum is empty.  The correction is capped below
+  // ~100 Hz (0.0023 × sr): the filter's -30 dB at DC is beyond what the fit
+  // models, and fully undoing it raises a spurious peak near 0 Hz.
+  const env = new Float32Array(half);
+  for (let bin = 0; bin < half; bin++) {
+    const r = re[bin] + 1e-6;
+    const w = 2 * Math.PI * Math.max(bin / nfft, 0.0023);
+    const er = 1 - 0.97 * Math.cos(w), ei = 0.97 * Math.sin(w);
+    env[bin] = -20 * Math.log10(Math.sqrt(r * r + im[bin] * im[bin]))
+               - 10 * Math.log10(er * er + ei * ei + 1e-24);
+  }
+
+  // 5-point moving average (matches np.convolve(..., mode='same'), zero-padded edges)
+  const smoothed = new Float32Array(half);
+  for (let i = 0; i < half; i++) {
+    let sum = 0;
+    for (let k = -2; k <= 2; k++) {
+      const idx = i + k;
+      if (idx >= 0 && idx < half) sum += env[idx];
+    }
+    smoothed[i] = sum / 5;
+  }
+
+  // Shape-normalize so the envelope's own peak is at 0 dB
+  let mx = -Infinity;
+  for (let i = 0; i < half; i++) if (smoothed[i] > mx) mx = smoothed[i];
+  for (let i = 0; i < half; i++) smoothed[i] -= mx;
+  return smoothed;
+}
+
+// ─── CEPSTRAL ENVELOPE shape (mirrors compute_cepstrum_envelope in v4) ──────
+// Real cepstrum → low-quefrency lifter keeping `order` coefficients → back to
+// the frequency domain.  Returns (nfft/2+1) values, peak-normalised to 0 dB.
+function computeCepstrumEnvelopeShape(signal, order, nfft) {
+  const half = nfft / 2 + 1;
+  const n = Math.min(signal.length, nfft);
+
+  // Peak-normalise and apply a Hamming window (no pre-emphasis here — unlike
+  // LPC, the cepstrum does not need the spectral tilt removed first).
+  let maxAbs = 0;
+  for (let i = 0; i < n; i++) { const v = Math.abs(signal[i]); if (v > maxAbs) maxAbs = v; }
+  if (maxAbs < 1e-12) return new Float32Array(half);  // silence: flat shape
+  const norm = maxAbs + 1e-10;
+
+  const { re, im } = scratchPair(nfft, 'cep');
+  for (let i = 0; i < n; i++) {
+    const w = n > 1 ? 0.54 - 0.46 * Math.cos(2 * Math.PI * i / (n - 1)) : 1;
+    re[i] = (signal[i] / norm) * w;
+  }
+  fftInPlace(re, im, false);
+
+  // Log magnitude over the full (symmetric) spectrum
+  const { re: logRe, im: logIm } = scratchPair(nfft, 'cepLog');
+  for (let k = 0; k < nfft; k++)
+    logRe[k] = 0.5 * Math.log(re[k]*re[k] + im[k]*im[k] + 1e-20);
+
+  // Real cepstrum = inverse FFT of the log spectrum
+  fftInPlace(logRe, logIm, true);
+
+  // Low-quefrency lifter: keep coefficients 0..order-1 and their mirror image,
+  // so the liftered cepstrum stays real and even.
+  const ord = Math.max(1, Math.min(order | 0, nfft >> 1));
+  for (let k = ord; k <= nfft - ord; k++) { logRe[k] = 0; logIm[k] = 0; }
+
+  // Back to the frequency domain: a smoothed log spectrum, converted to dB
+  fftInPlace(logRe, logIm, false);
+  const env = new Float32Array(half);
+  const toDb = 20 / Math.LN10;
+  let mx = -Infinity;
+  for (let k = 0; k < half; k++) {
+    env[k] = logRe[k] * toDb;
+    if (env[k] > mx) mx = env[k];
+  }
+  for (let k = 0; k < half; k++) env[k] -= mx;
+  return env;
+}
+
+/** Envelope shape for the selected method, peak-normalised to 0 dB. */
+function envelopeShape(signal, method, nfft) {
+  return method === 'Cepstrum'
+    ? computeCepstrumEnvelopeShape(signal, cepOrder(), nfft)
+    : computeLPCEnvelopeShape(signal, lpcOrder(), nfft);
+}
+
+// ─── PEAK HOVER TOOLTIP ──────────────────────────────────────
+const peakTooltip = document.getElementById('peakTooltip');
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  updateCursorReadout(mx, my);
+  if (panState) return;   // dragging: don't fight the grab cursor
+
+  const HIT = 12;
+  let closest = null, minDist = HIT;
+  for (const p of drawnPeaks) {
+    const d = Math.hypot(p.x - mx, p.y - my);
+    if (d < minDist) { minDist = d; closest = p; }
+  }
+  if (closest) {
+    const label = `${fmtFreq(closest.freq)} Hz,  ${closest.amp.toFixed(2)} dB`;
+    peakTooltip.textContent = closest.method ? `${closest.method} · ${label}` : label;
+    peakTooltip.style.borderColor = closest.color;
+    peakTooltip.style.left = closest.x + 'px';
+    peakTooltip.style.top  = closest.y + 'px';
+    peakTooltip.style.display = 'block';
+    canvas.style.cursor = 'crosshair';
+  } else {
+    peakTooltip.style.display = 'none';
+    canvas.style.cursor = tracks.length ? 'grab' : '';
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  peakTooltip.style.display = 'none';
+  cursorReadout.style.display = 'none';
+});
+
+// ─── ZOOM / PAN (the matplotlib toolbar equivalent) ──────────
+function plotGeometry() {
+  const W = canvas.width / devicePixelRatio;
+  const H = canvas.height / devicePixelRatio;
+  const b = plotBounds(W, H);
+  return { ...b, pB: b.pT + b.pH, nyquist: audioCtx.sampleRate / 2 };
+}
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function updateCursorReadout(mx, my) {
+  if (!tracks.length) { cursorReadout.style.display = 'none'; return; }
+  const { pL, pT, pW, pH, pB, nyquist } = plotGeometry();
+  if (mx < pL || mx > pL + pW || my < pT || my > pB) {
+    cursorReadout.style.display = 'none';
+    return;
+  }
+  const { fMin, fMax } = freqRange(nyquist);
+  const f = xToFreq(mx, pL, pW, fMin, fMax);
+  cursorReadout.textContent = `${fmtFreq(f)} Hz   ${yToDb(my, pB, pH).toFixed(1)} dB`;
+  cursorReadout.style.display = 'block';
+}
+
+canvas.addEventListener('wheel', e => {
+  if (!tracks.length) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const { pL, pT, pW, pH, pB, nyquist } = plotGeometry();
+  const factor = Math.exp(e.deltaY * 0.0015);   // >1 zooms out
+
+  if (e.shiftKey) {
+    const anchor = clamp(yToDb(my, pB, pH), viewDbMin, viewDbMax);
+    const lo = anchor + (viewDbMin - anchor) * factor;
+    const hi = anchor + (viewDbMax - anchor) * factor;
+    if (hi - lo < 5 || hi - lo > 260) return;
+    viewDbMin = Math.max(-200, lo);
+    viewDbMax = Math.min(60, hi);
+    dbUserSet = true;
+  } else {
+    const { fMin, fMax } = freqRange(nyquist);
+    const anchor = clamp(xToFreq(mx, pL, pW, fMin, fMax), fMin, fMax);
+    let lo, hi;
+    if (isLogScale) {
+      const la = Math.log10(anchor);
+      lo = Math.pow(10, la + (Math.log10(fMin) - la) * factor);
+      hi = Math.pow(10, la + (Math.log10(fMax) - la) * factor);
+    } else {
+      lo = anchor + (fMin - anchor) * factor;
+      hi = anchor + (fMax - anchor) * factor;
+    }
+    lo = Math.max(isLogScale ? 1 : 0, lo);
+    hi = Math.min(nyquist, hi);
+    if (hi - lo < 10) return;
+    viewFMin = lo; viewFMax = hi;
+  }
+  if (!isPlaying || isPaused) drawSpectrum();
+}, { passive: false });
+
+let panState = null;
+
+canvas.addEventListener('mousedown', e => {
+  if (!tracks.length) return;
+  const rect = canvas.getBoundingClientRect();
+  const { nyquist } = plotGeometry();
+  const { fMin, fMax } = freqRange(nyquist);
+  panState = {
+    x: e.clientX - rect.left, y: e.clientY - rect.top,
+    fMin, fMax, dbMin: viewDbMin, dbMax: viewDbMax
+  };
+  canvas.style.cursor = 'grabbing';
+  peakTooltip.style.display = 'none';
+});
+
+window.addEventListener('mouseup', () => {
+  if (!panState) return;
+  panState = null;
+  canvas.style.cursor = tracks.length ? 'grab' : '';
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!panState) return;
+  const rect = canvas.getBoundingClientRect();
+  const { pW, pH, nyquist } = plotGeometry();
+  const dx = (e.clientX - rect.left) - panState.x;
+  const dy = (e.clientY - rect.top)  - panState.y;
+
+  // Frequency: pan in whichever space the axis is drawn in, clamped so the
+  // window never leaves [floor, nyquist].
+  if (isLogScale) {
+    const lo = Math.log10(panState.fMin), hi = Math.log10(panState.fMax);
+    const shift = clamp(-dx / pW * (hi - lo), -lo, Math.log10(nyquist) - hi);
+    viewFMin = Math.pow(10, lo + shift);
+    viewFMax = Math.pow(10, hi + shift);
+  } else {
+    const span = panState.fMax - panState.fMin;
+    const shift = clamp(-dx / pW * span, -panState.fMin, nyquist - panState.fMax);
+    viewFMin = panState.fMin + shift;
+    viewFMax = panState.fMax + shift;
+  }
+
+  // dB: dragging down moves the window down
+  const dbShift = clamp(dy / pH * (panState.dbMax - panState.dbMin),
+                        -200 - panState.dbMin, 60 - panState.dbMax);
+  if (dbShift !== 0) dbUserSet = true;
+  viewDbMin = panState.dbMin + dbShift;
+  viewDbMax = panState.dbMax + dbShift;
+
+  if (!isPlaying || isPaused) drawSpectrum();
+});
+
+canvas.addEventListener('dblclick', resetView);
+btnResetView.addEventListener('click', resetView);
+
+// ─── KEYBOARD SHORTCUTS ──────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!isPlaying && !isPaused) startPlayback();
+    else if (isPlaying && !isPaused) pausePlayback();
+    else if (isPaused) resumePlayback();
+  }
+  if (e.code === 'Escape') stopPlayback();
+  if (e.code === 'KeyR') resetView();
+});
+
+// ─── START ───────────────────────────────────────────────────
+syncEnvControls();
+animationLoop();
+offerLastSession();
+</script>
+</body>
+</html>

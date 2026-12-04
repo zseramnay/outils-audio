@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Partiels communs v2</title>
+<script>
+  // Saved (or system) theme before first paint, so there is no flash
+  (function () {
+    let saved = null;
+    try { saved = localStorage.getItem('pc-theme'); } catch (e) {}
+    const light = saved ? saved === 'light'
+      : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  })();
+</script>
+<style>
+  :root {
+    --bg: #121216;
+    --panel: #18181e;
+    --plot: #0f0f13;
+    --border: #2a2a33;
+    --text: #e4e4ea;
+    --dim: #8a8a96;
+    --faint: #55555f;
+    --accent: #ffd60a;
+    --grid: rgba(255,255,255,0.07);
+    --axis: rgba(255,255,255,0.22);
+    --band: rgba(255,214,10,0.16);
+    --band-member: rgba(255,214,10,0.24);
+    --band-hover: rgba(255,214,10,0.42);
+    --cross: rgba(255,255,255,0.45);
+    --halo: rgba(15,15,19,0.85);
+    --row-hover: rgba(255,214,10,0.10);
+  }
+  :root[data-theme="light"] {
+    --bg: #f2f2ef;
+    --panel: #ffffff;
+    --plot: #ffffff;
+    --border: #dcdcd6;
+    --text: #1f1f24;
+    --dim: #6c6c76;
+    --faint: #b0b0b8;
+    --accent: #b8860b;
+    --grid: rgba(0,0,0,0.07);
+    --axis: rgba(0,0,0,0.25);
+    --band: rgba(255,221,0,0.24);
+    --band-member: rgba(255,221,0,0.40);
+    --band-hover: rgba(255,200,0,0.62);
+    --cross: rgba(0,0,0,0.45);
+    --halo: rgba(255,255,255,0.88);
+    --row-hover: rgba(255,214,10,0.22);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 12px;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 13px; font-weight: 650; letter-spacing: .02em; }
+  header .sub { color: var(--dim); font-size: 11px; flex: 1; }
+  button, select, input[type="text"], input[type="number"] {
+    font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+  }
+  button { padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 600; }
+  select { padding: 3px 6px; }
+  input[type="text"], input[type="number"] { padding: 3px 6px; }
+  input[type="range"] { accent-color: var(--accent); }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+    padding: 7px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .grp { display: flex; align-items: center; gap: 6px; }
+  .grp > .gl { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+  .grp label { color: var(--dim); }
+  .val { min-width: 42px; text-align: right; color: var(--accent); }
+  main { flex: 1; min-height: 0; display: flex; }
+  .plots {
+    flex: 1; min-width: 0; position: relative;
+    overflow-y: auto; overflow-x: hidden;
+    scrollbar-gutter: stable;
+    background: var(--plot);
+  }
+  #cv { display: block; cursor: crosshair; }
+  #cv.drag { cursor: grabbing; }
+  .empty {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    color: var(--dim); text-align: center; padding: 20px;
+  }
+  .empty big { font-size: 15px; color: var(--text); }
+  body.dragover .plots { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  aside {
+    width: 360px; flex-shrink: 0;
+    border-left: 1px solid var(--border);
+    background: var(--panel);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  aside h2 {
+    font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+    padding: 10px 12px 6px; font-weight: 600;
+    display: flex; align-items: center; gap: 8px;
+  }
+  aside h2 .count { color: var(--accent); letter-spacing: 0; text-transform: none; font-size: 11px; }
+  .sounds { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--border); max-height: 45%; overflow-y: auto; }
+  .snd {
+    border: 1px solid var(--border); border-left: 4px solid; border-radius: 6px;
+    padding: 6px 8px; background: var(--bg);
+    display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px 6px; align-items: center;
+  }
+  .snd.off { opacity: .45; }
+  .snd .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snd .x { border: none; background: none; color: var(--dim); font-size: 15px; padding: 0 2px; }
+  .snd .x:hover { color: var(--text); }
+  .snd .f0row { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: var(--dim); }
+  .snd .f0row input { width: 88px; }
+  .snd .f0row .f0info { flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snd .play { padding: 1px 7px; }
+  .tablewrap { flex: 1; min-height: 0; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 500; text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th:first-child, td:first-child { padding-left: 12px; }
+  tr.cl { cursor: pointer; }
+  tr.cl:hover, tr.cl.hot { background: var(--row-hover); }
+  td.note { font-weight: 650; }
+  td .dev { color: var(--dim); font-weight: 400; margin-left: 4px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .none { color: var(--faint); }
+  .hint { color: var(--dim); padding: 10px 12px; line-height: 1.5; }
+  button:disabled { opacity: .4; cursor: default; }
+  .session-panel {
+    margin: 10px 10px 2px; padding: 9px 10px;
+    border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px;
+    background: var(--bg); line-height: 1.5;
+  }
+  .session-panel ul { margin: 4px 0 0 16px; color: var(--dim); word-break: break-all; }
+  .session-panel .row { display: flex; gap: 6px; margin-top: 8px; }
+  .session-panel .row button { flex: 1; }
+  .session-panel .muted { color: var(--dim); margin-top: 4px; }
+  .session-panel .safe { margin-top: 6px; }
+  .session-panel details { margin-top: 6px; }
+  .session-panel summary { cursor: pointer; color: var(--accent); }
+  .session-panel details p { margin-top: 5px; color: var(--dim); }
+  footer {
+    display: flex; gap: 16px; align-items: center;
+    padding: 5px 14px; font-size: 11px;
+    background: var(--panel); border-top: 1px solid var(--border);
+    flex-shrink: 0; min-height: 26px;
+  }
+  #readout { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #summary { color: var(--dim); white-space: nowrap; }
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Partiels communs <span style="color:var(--dim);font-weight:400">v2</span></h1>
+  <span class="sub">Glisser-déposer des sons n'importe où · molette : zoom · glisser : déplacer · double-clic : vue complète</span>
+  <button class="primary" id="btnLoad">＋ Charger des sons</button>
+  <button id="btnPlayAll" title="Écouter ensemble les sons affichés">▶ Ensemble</button>
+  <button id="btnSaveSession" disabled title="Enregistrer les sons chargés et tous les réglages dans un fichier .json">💾 Session</button>
+  <button id="btnOpenSession" title="Rouvrir une session .json enregistrée">📂 Ouvrir</button>
+  <input type="file" id="sessionInput" accept=".json,application/json">
+  <input type="file" id="relinkFolderInput" webkitdirectory multiple>
+  <input type="file" id="relinkFilesInput" multiple accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg">
+  <button id="btnReset" title="Retirer tous les sons, oublier la dernière session et revenir aux réglages par défaut">↺ Réinitialiser</button>
+  <button id="btnTheme">☀ Clair</button>
+  <input type="file" id="fileInput" multiple accept="audio/*,.wav,.aif,.aiff,.flac,.mp3,.m4a,.ogg">
+</header>
+
+<div class="controls">
+  <div class="grp" title="Le spectre est moyenné (Welch) sur cette portion de chaque son, pour éviter l'attaque et l'extinction">
+    <span class="gl">Analyse</span>
+    <label>FFT</label>
+    <select id="fft">
+      <option value="8192">8192</option>
+      <option value="16384">16384</option>
+      <option value="32768">32768</option>
+    </select>
+    <label>fenêtre</label>
+    <input type="number" id="winStart" min="0" max="95" step="5" style="width:52px"> –
+    <input type="number" id="winEnd" min="5" max="100" step="5" style="width:52px"> %
+  </div>
+  <div class="grp">
+    <span class="gl">Partiels</span>
+    <label for="thr">seuil</label>
+    <input type="range" id="thr" min="-90" max="-20" step="1" style="width:90px">
+    <span class="val mono" id="thrVal"></span>
+    <label for="prom" title="Un pic doit dépasser d'au moins cette valeur les creux de chaque côté">proéminence</label>
+    <select id="prom">
+      <option value="3">3 dB</option><option value="6">6 dB</option>
+      <option value="10">10 dB</option><option value="15">15 dB</option>
+    </select>
+    <label for="maxPk">max</label>
+    <select id="maxPk">
+      <option value="20">20</option><option value="40">40</option><option value="80">80</option>
+    </select>
+  </div>
+  <div class="grp">
+    <span class="gl">Correspondance</span>
+    <label for="approx" title="Grille utilisée pour nommer les partiels">approximation</label>
+    <select id="approx">
+      <option value="100">½ ton</option>
+      <option value="50">¼ ton</option>
+      <option value="25">⅛ ton</option>
+      <option value="0">cents</option>
+    </select>
+    <label for="tol" title="Deux partiels sont communs s'ils sont à moins de cet écart">tolérance ±</label>
+    <input type="range" id="tol" min="2" max="60" step="1" style="width:80px">
+    <span class="val mono" id="tolVal"></span>
+    <label for="shared">communs à</label>
+    <select id="shared">
+      <option value="2">au moins 2 sons</option>
+      <option value="all">tous les sons</option>
+    </select>
+  </div>
+  <div class="grp">
+    <span class="gl">Affichage</span>
+    <select id="scale"><option value="log">log</option><option value="lin">linéaire</option></select>
+    <select id="range" title="Profondeur de l'axe dB">
+      <option value="60">60 dB</option><option value="80">80 dB</option><option value="100">100 dB</option>
+    </select>
+    <label><input type="checkbox" id="normalize"> 0 dB = pic de chaque son</label>
+    <label><input type="checkbox" id="combined"> panneau combiné</label>
+    <select id="acc"><option value="sharp">♯</option><option value="flat">♭</option></select>
+    <label for="a4">La4</label>
+    <input type="number" id="a4" min="400" max="480" step="0.5" style="width:62px">
+  </div>
+</div>
+
+<main>
+  <div class="plots" id="plots">
+    <canvas id="cv"></canvas>
+    <div class="empty" id="empty">
+      <big>Déposer deux sons ou plus ici</big>
+      <span>WAV · AIFF · FLAC · MP3 — ou « Charger des sons »</span>
+    </div>
+  </div>
+  <aside>
+    <div class="session-panel" id="sessionPanel" style="display:none"></div>
+    <h2>Sons</h2>
+    <div class="sounds" id="sounds"></div>
+    <h2>Partiels communs <span class="count" id="clCount"></span></h2>
+    <div class="tablewrap" id="tableWrap"></div>
+  </aside>
+</main>
+
+<footer>
+  <span id="readout" class="mono">—</span>
+  <span id="summary"></span>
+</footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ─── SETTINGS ────────────────────────────────────────────────
+const DEFAULTS = {
+  fft: 16384, winStart: 20, winEnd: 70,
+  thr: -60, prom: 6, maxPk: 40,
+  approx: 50, tol: 25, shared: '2',
+  scale: 'log', range: 80, normalize: true, combined: true,
+  acc: 'sharp', a4: 440
+};
+const S = { ...DEFAULTS };
+try { Object.assign(S, JSON.parse(localStorage.getItem('pc-settings') || '{}')); } catch (e) {}
+function saveSettings() { try { localStorage.setItem('pc-settings', JSON.stringify(S)); } catch (e) {} }
+
+const COLORS = ['#f76707', '#9c5cf0', '#228be6', '#37b24d', '#e64980', '#15aabf', '#fab005', '#868e96'];
+const HARM_TOL = 40;     // cents: how far a partial may sit from n·f0 and still be harmonic n
+
+// ─── STATE ───────────────────────────────────────────────────
+let sounds = [];         // { id, name, buffer, sr, color, visible, f0Text, f0, f0Src, spec, maxDb, peaks, source }
+let nextColor = 0;
+let clusters = [];       // common partials
+let audioCtx = null;
+let VIEW = null;         // { lo, hi } in Hz
+let hoverX = null, hoverY = null, hoverCluster = -1, drag = null;
+let panels = [];         // laid out each render
+
+function getCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+// ─── NOTES & APPROXIMATION ───────────────────────────────────
+const SHARPS = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const FLATS  = ['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
+function midiOf(freq) { return 69 + 12 * Math.log2(freq / S.a4); }
+function hzOfMidi(m) { return S.a4 * Math.pow(2, (m - 69) / 12); }
+function pitchName(m) {
+  const names = S.acc === 'flat' ? FLATS : SHARPS;
+  return names[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+}
+const FRACTION = { '25': '+⅛', '50': '+¼', '-25': '−⅛' };
+/**
+ * Name of a frequency on the chosen grid (½, ¼ or ⅛ tone), plus how far the
+ * frequency sits from that grid point.  Quarter tones read as "C4+¼"
+ * (C quarter-sharp), eighth tones as "C4+⅛" / "C♯4−⅛".
+ */
+function approxNote(freq, step = S.approx) {
+  const m = midiOf(freq);
+  if (!step) {
+    const r = Math.round(m), c = Math.round((m - r) * 100);
+    return { label: pitchName(r) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''), dev: 0, grid: r };
+  }
+  const q = Math.round(m * 100 / step) * step / 100;
+  const base = Math.floor(q + 0.25 + 1e-9);
+  const rem = Math.round((q - base) * 100);
+  return {
+    label: pitchName(base) + (FRACTION[rem] || ''),
+    dev: Math.round((m - q) * 100),     // cents from the grid point
+    grid: q
+  };
+}
+function fmtDev(c) { return c === 0 ? '±0¢' : (c > 0 ? '+' : '−') + Math.abs(c) + '¢'; }
+function fmtHz(f) { return f < 1000 ? f.toFixed(f < 100 ? 1 : 0) : (f / 1000).toFixed(f < 10000 ? 2 : 1) + 'k'; }
+
+/** "D4", "C#3", "Bb2", "D4+20", "293.7", "293.7 Hz" → Hz, or null. */
+function parseUserPitch(text) {
+  if (!text) return null;
+  const t = text.trim();
+  let m = t.match(/^(\d+(?:[.,]\d+)?)\s*(?:hz)?$/i);
+  if (m) return parseFloat(m[1].replace(',', '.'));
+  m = t.match(/^([A-Ga-g])\s*(#|♯|b|♭)?\s*(-?\d)\s*(?:([-+−]\s*\d+)\s*(?:¢|c|cents?)?)?$/);
+  if (!m) return null;
+  const pc = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()];
+  const alt = m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0;
+  const cents = m[4] ? parseInt(m[4].replace(/\s/g, '').replace('−', '-'), 10) : 0;
+  return hzOfMidi((parseInt(m[3], 10) + 1) * 12 + pc + alt + cents / 100);
+}
+/** OrchideaSOL names carry the pitch: "ClBb-ord-D4-mf-N-N.wav" → D4. */
+function pitchFromFilename(name) {
+  const m = name.match(/(?:^|[-_ ])([A-G])(#|b)?(-?\d)(?=[-_ .]|$)/);
+  return m ? parseUserPitch(m[1] + (m[2] || '') + m[3]) : null;
+}
+
+// ─── FFT (radix-2, in place, cached tables) ──────────────────
+const fftTables = new Map();
+function fftTable(n) {
+  let t = fftTables.get(n);
+  if (t) return t;
+  const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
+  for (let k = 0; k < n / 2; k++) { cos[k] = Math.cos(2 * Math.PI * k / n); sin[k] = Math.sin(2 * Math.PI * k / n); }
+  const bits = Math.log2(n) | 0, rev = new Uint32Array(n);
+  for (let i = 0; i < n; i++) { let r = 0, x = i; for (let b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
+  t = { cos, sin, rev };
+  fftTables.set(n, t);
+  return t;
+}
+function fft(re, im) {
+  const n = re.length, { cos, sin, rev } = fftTable(n);
+  for (let i = 0; i < n; i++) {
+    const r = rev[i];
+    if (r > i) { let t = re[i]; re[i] = re[r]; re[r] = t; t = im[i]; im[i] = im[r]; im[r] = t; }
+  }
+  for (let half = 1; half < n; half <<= 1) {
+    const step = half << 1, stride = n / step;
+    for (let i = 0; i < n; i += step) {
+      for (let j = 0; j < half; j++) {
+        const k = j * stride, wr = cos[k], wi = -sin[k], a = i + j, b = a + half;
+        const vr = re[b] * wr - im[b] * wi, vi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+      }
+    }
+  }
+}
+
+// ─── ANALYSIS ────────────────────────────────────────────────
+/** Welch-averaged power spectrum (Hann, 50 % overlap) of the analysis window, in dB. */
+function computeSpectrum(s) {
+  const N = S.fft, half = N / 2 + 1, buf = s.buffer, len = buf.length, nch = buf.numberOfChannels;
+  const mono = new Float32Array(len);
+  for (let ch = 0; ch < nch; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) mono[i] += d[i] / nch;
+  }
+  let a = Math.floor(len * S.winStart / 100), b = Math.ceil(len * S.winEnd / 100);
+  if (b - a < Math.min(N, len)) {               // window too short: centre one FFT frame on it
+    const c = (a + b) >> 1, L = Math.min(N, len);
+    a = Math.max(0, Math.min(len - L, c - (L >> 1))); b = a + L;
+  }
+  const L = Math.min(N, b - a);
+  const win = new Float64Array(L);
+  let winSum = 0;
+  for (let i = 0; i < L; i++) { win[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / (L - 1 || 1))); winSum += win[i]; }
+
+  const power = new Float64Array(half), re = new Float64Array(N), im = new Float64Array(N);
+  let frames = 0;
+  for (let st = a; st + L <= b && frames < 400; st += Math.max(1, L >> 1)) {
+    re.fill(0); im.fill(0);
+    for (let i = 0; i < L; i++) re[i] = mono[st + i] * win[i];
+    fft(re, im);
+    for (let k = 0; k < half; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+    frames++;
+  }
+  const db = new Float32Array(half), norm = 1 / (Math.max(frames, 1) * winSum * winSum);
+  const bw = s.sr / N;
+  let maxDb = -Infinity;
+  for (let k = 0; k < half; k++) {
+    db[k] = 10 * Math.log10(power[k] * norm + 1e-20);
+    const f = k * bw;
+    if (f >= 20 && f <= 20000 && db[k] > maxDb) maxDb = db[k];
+  }
+  s.spec = { db, bw, n: half, from: a / s.sr, to: b / s.sr };
+  s.maxDb = maxDb;
+}
+
+/** Local maxima above the threshold standing `prom` dB above the troughs on each side. */
+function detectPeaks(s) {
+  const { db, bw, n } = s.spec;
+  const lo = Math.max(2, Math.floor(20 / bw));
+  const hi = Math.min(n - 2, Math.floor(Math.min(20000, s.sr / 2 * 0.98) / bw));
+  const thr = s.maxDb + S.thr, peaks = [];
+  for (let i = lo; i <= hi; i++) {
+    const v = db[i];
+    if (v < thr || !(v > db[i - 1] && v >= db[i + 1])) continue;
+    let lmin = v; for (let j = i - 1; j >= 0 && db[j] <= v; j--) if (db[j] < lmin) lmin = db[j];
+    let rmin = v; for (let k = i + 1; k < n && db[k] <= v; k++) if (db[k] < rmin) rmin = db[k];
+    if (v - Math.max(lmin, rmin) < S.prom) continue;
+    // Parabolic interpolation on the dB values: sub-bin frequency and level
+    const a = db[i - 1], c = db[i + 1], d = a - 2 * v + c;
+    const p = d < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / d)) : 0;
+    peaks.push({ freq: (i + p) * bw, db: v - 0.25 * (a - c) * p });
+  }
+  // Every peak is kept here: which ones count as partials is decided once
+  // f0 is known (assignF0), so low noise cannot take a partial's slot.
+  s.allPeaks = peaks;
+}
+
+/** The S.maxPk strongest peaks, in frequency order: what f0 is estimated from. */
+function strongest(s) {
+  return s.allPeaks.slice().sort((x, y) => y.db - x.db).slice(0, S.maxPk).sort((x, y) => x.freq - y.freq);
+}
+
+/** Fit f0 to the partials that sit near integer multiples of a guess. */
+function refineF0(s, guess) {
+  let num = 0, den = 0;
+  for (const p of strongest(s)) {
+    const n = Math.round(p.freq / guess);
+    if (n < 1 || n > 40) continue;
+    if (Math.abs(1200 * Math.log2(p.freq / (n * guess))) > 50) continue;
+    const w = Math.pow(10, (p.db - s.maxDb) / 20) / n;
+    num += w * p.freq / n; den += w;
+  }
+  return den > 0 ? num / den : guess;
+}
+
+/** Best f0 among sub-multiples of the strongest partials, by harmonic fit. */
+function autoF0(s) {
+  const pk = strongest(s);
+  if (!pk.length) return null;
+  const lin = pk.map(p => Math.pow(10, (p.db - s.maxDb) / 20));
+  const total = lin.reduce((x, y) => x + y, 0);
+  const strong = pk.filter(p => p.db > s.maxDb - 30);
+  const fTop = Math.max(...strong.map(p => p.freq));
+  const top = pk.map((p, i) => i).sort((x, y) => pk[y].db - pk[x].db).slice(0, 12);
+  let best = null, bestScore = -1;
+  for (const i of top) {
+    for (let k = 1; k <= 6; k++) {
+      const f0 = pk[i].freq / k;
+      if (f0 < 25) break;
+      const slots = Math.max(1, Math.min(30, Math.floor(fTop / f0 + 0.5)));
+      const hit = new Set();
+      let energy = 0;
+      pk.forEach((p, j) => {
+        const n = Math.round(p.freq / f0);
+        if (n < 1 || n > slots) return;
+        if (Math.abs(1200 * Math.log2(p.freq / (n * f0))) <= 35) { energy += lin[j]; hit.add(n); }
+      });
+      const score = (energy / total) * Math.sqrt(hit.size / slots);
+      if (score > bestScore + 1e-9) { bestScore = score; best = f0; }
+    }
+  }
+  return best;
+}
+
+function assignF0(s) {
+  const typed = parseUserPitch(s.f0Text);
+  const named = pitchFromFilename(s.name);
+  if (typed) { s.f0 = refineF0(s, typed); s.f0Src = 'saisie'; }
+  else if (named) { s.f0 = refineF0(s, named); s.f0Src = 'nom'; }
+  else { const g = autoF0(s); s.f0 = g ? refineF0(s, g) : null; s.f0Src = 'auto'; }
+  // Nothing below the fundamental is a partial of an ordinary instrumental
+  // tone (it is room noise, breath or bleed), so it is left out entirely.
+  const cut = lowCut(s);
+  s.peaks = s.allPeaks.filter(p => p.freq >= cut)
+    .sort((x, y) => y.db - x.db).slice(0, S.maxPk).sort((x, y) => x.freq - y.freq);
+  for (const p of s.peaks) {
+    p.h = null;
+    if (!s.f0) continue;
+    const r = p.freq / s.f0, n = Math.round(r);
+    if (n >= 1 && Math.abs(1200 * Math.log2(r / n)) <= HARM_TOL) p.h = n;
+  }
+}
+
+/** Where a sound's spectrum starts: just under its fundamental (−1.4 semitones). */
+function lowCut(s) { return s.f0 ? s.f0 * 0.92 : 0; }
+
+/** Partials from different sounds within ±tol cents of each other. */
+function computeClusters() {
+  clusters = [];
+  for (const s of sounds) for (const p of s.peaks || []) p.cl = -1;
+  const vis = sounds.filter(s => s.visible && s.peaks);
+  if (vis.length < 2) return;
+  const need = S.shared === 'all' ? vis.length : 2;
+  const items = [];
+  for (const s of vis) for (const p of s.peaks) items.push({ s, p, c: 1200 * Math.log2(p.freq / S.a4) });
+  items.sort((x, y) => x.c - y.c);
+
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const best = new Map();       // strongest partial of each sound in the run
+    for (const it of run) {
+      const b = best.get(it.s);
+      if (!b || it.p.db - it.s.maxDb > b.p.db - b.s.maxDb) best.set(it.s, it);
+    }
+    if (best.size >= need) {
+      const members = vis.filter(s => best.has(s)).map(s => best.get(s));
+      let wc = 0, w = 0, cmin = Infinity, cmax = -Infinity;
+      for (const m of members) {
+        const wt = Math.pow(10, (m.p.db - m.s.maxDb) / 20);
+        wc += wt * m.c; w += wt;
+        cmin = Math.min(cmin, m.c); cmax = Math.max(cmax, m.c);
+      }
+      const idx = clusters.length;
+      members.forEach(m => { m.p.cl = idx; });
+      clusters.push({
+        members,
+        freq: S.a4 * Math.pow(2, (wc / w) / 1200),
+        lo: S.a4 * Math.pow(2, cmin / 1200),
+        hi: S.a4 * Math.pow(2, cmax / 1200),
+        spread: Math.round(cmax - cmin)
+      });
+    }
+    run = [];
+  };
+  for (const it of items) {
+    if (run.length && it.c - run[run.length - 1].c > S.tol) flush();
+    run.push(it);
+  }
+  flush();
+}
+
+function analyzeAll() {
+  for (const s of sounds) { computeSpectrum(s); detectPeaks(s); assignF0(s); }
+  computeClusters();
+}
+function redetectAll() {
+  for (const s of sounds) { detectPeaks(s); assignF0(s); }
+  computeClusters();
+}
+
+// ─── LOADING & PLAYBACK ──────────────────────────────────────
+const isAudio = f => /^audio\//.test(f.type) || /\.(wav|aiff?|flac|mp3|m4a|ogg)$/i.test(f.name);
+
+/** Decode and analyse files; `metas[i]` (from a session) restores visibility, f0 and path. */
+async function addFiles(fileList, metas = null) {
+  const all = Array.from(fileList || []);
+  const keep = all.map((f, i) => i).filter(i => isAudio(all[i]));
+  if (!keep.length) return { loaded: 0, failed: [] };
+  const ctx = getCtx();
+  const failed = [];
+  let loaded = 0;
+  for (const i of keep) {
+    const f = all[i], meta = (metas && metas[i]) || {};
+    try {
+      const buffer = await ctx.decodeAudioData(await f.arrayBuffer());
+      const rel = f.webkitRelativePath || '';
+      const s = {
+        id: Math.random().toString(36).slice(2), name: f.name, buffer, sr: buffer.sampleRate,
+        color: COLORS[nextColor++ % COLORS.length],
+        visible: meta.visible !== false,
+        f0Text: meta.f0Text || '',
+        // Browsers never reveal absolute paths; a folder pick gives the path
+        // relative to that folder — keep whichever says more.
+        path: meta.path && meta.path.length > rel.length ? meta.path : (rel || f.name),
+        size: f.size
+      };
+      computeSpectrum(s); detectPeaks(s); assignF0(s);
+      sounds.push(s);
+      loaded++;
+    } catch (e) {
+      failed.push(f.name);
+    }
+  }
+  computeClusters();
+  renderAll();
+  if (failed.length) $('summary').textContent = 'Illisible : ' + failed.join(', ');
+  return { loaded, failed };
+}
+
+// ─── SESSIONS ────────────────────────────────────────────────
+// A session is a .json file: every setting, the view, and each sound's name,
+// size, path, visibility and f0.  Browsers never hand a page an absolute
+// path, so restoring asks for the folder holding the sounds (any parent
+// works) and finds them by name, preferring matching path and size.
+const LAST_SESSION_KEY = 'pc-last-session';
+let pendingSession = null;   // { session, label, matched: Map(index → File), tried }
+
+function buildSession() {
+  return {
+    app: 'PartielsCommuns', version: 1, savedAt: new Date().toISOString(),
+    settings: { ...S },
+    view: VIEW ? { lo: VIEW.lo, hi: VIEW.hi, auto: viewAuto } : null,
+    sounds: sounds.map(s => ({ name: s.name, path: s.path, size: s.size, visible: s.visible, f0Text: s.f0Text }))
+  };
+}
+function parseSession(text) {
+  const session = JSON.parse(text);
+  if (!session || session.app !== 'PartielsCommuns' || !Array.isArray(session.sounds))
+    throw new Error("ce n'est pas une session Partiels communs");
+  return session;
+}
+
+$('btnSaveSession').onclick = () => {
+  if (!sounds.length) return;
+  const d = new Date(), p2 = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(buildSession(), null, 2)], { type: 'application/json' }));
+  a.download = `partiels-session-${stamp}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('summary').textContent = `Session enregistrée (${sounds.length} son${sounds.length > 1 ? 's' : ''}).`;
+};
+$('btnOpenSession').onclick = () => $('sessionInput').click();
+$('sessionInput').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try { startSessionRestore(parseSession(await file.text()), file.name); }
+  catch (err) { $('summary').textContent = `Impossible d'ouvrir ${file.name} : ${err.message}`; }
+};
+
+function startSessionRestore(session, label, auto) {
+  pendingSession = { session, label, matched: new Map(), tried: false, auto: !!auto };
+  if (!session.sounds.length) { finishSessionRestore(); return; }
+  renderSessionPanel();
+}
+
+function renderSessionPanel() {
+  const { session, label, matched, tried } = pendingSession, total = session.sounds.length;
+  const missing = session.sounds.filter((_, i) => !matched.has(i));
+  const list = missing.slice(0, 8).map(t => `<li>${esc(t.path || t.name)}</li>`).join('') +
+               (missing.length > 8 ? `<li>… et ${missing.length - 8} autres</li>` : '');
+  const panel = $('sessionPanel');
+  panel.innerHTML = `
+    <div><b>${pendingSession.auto ? 'Reprendre la dernière session ?' : esc(label)}</b></div>
+    <div>${tried ? `${matched.size} son${matched.size > 1 ? 's' : ''} sur ${total} trouvé${matched.size > 1 ? 's' : ''}. Manquant${missing.length > 1 ? 's' : ''} :`
+                 : `${total} son${total > 1 ? 's' : ''} à retrouver :`}</div>
+    <ul>${list}</ul>
+    <div class="muted">Choisir le dossier qui les contient — n'importe quel dossier parent convient,
+      par exemple la racine de la banque de sons — ou sélectionner les fichiers eux-mêmes.</div>
+    <div class="safe">🔒 Rien n'est envoyé sur internet : les sons sont lus sur votre ordinateur.</div>
+    <details>
+      <summary>Pourquoi cette étape ? Est-ce sans risque ?</summary>
+      <p>Une session enregistre vos réglages et le <em>nom</em> des sons, pas les sons
+        eux-mêmes. Une page web n'a jamais le droit d'ouvrir seule des fichiers de votre
+        ordinateur : il faut donc lui indiquer une fois où ils se trouvent.</p>
+      <p>Le navigateur peut annoncer qu'il va « importer » les fichiers du dossier : c'est sa
+        formule habituelle. Les fichiers sont lus <strong>ici, sur votre ordinateur</strong>,
+        et n'en sortent pas. Seuls ceux dont le nom correspond à la session sont utilisés.</p>
+      <p>Un gros dossier peut prendre quelques secondes à parcourir. ${pendingSession.auto ? '« Plus tard »' : '« Annuler »'}
+        laisse tout en l'état.</p>
+    </details>
+    <div class="row">
+      <button class="primary" id="sessPickFolder">Choisir un dossier…</button>
+      <button id="sessPickFiles">Choisir des fichiers…</button>
+    </div>
+    <div class="row">
+      ${matched.size ? `<button id="sessLoadFound">Charger les ${matched.size} trouvés</button>` : ''}
+      <button id="sessCancel">${pendingSession.auto ? 'Plus tard' : 'Annuler'}</button>
+    </div>`;
+  panel.style.display = 'block';
+  $('sessPickFolder').onclick = () => $('relinkFolderInput').click();
+  $('sessPickFiles').onclick = () => $('relinkFilesInput').click();
+  $('sessCancel').onclick = () => { pendingSession = null; panel.style.display = 'none'; };
+  if ($('sessLoadFound')) $('sessLoadFound').onclick = () => finishSessionRestore();
+}
+
+function onRelinkPicked(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (!pendingSession || !files.length) return;
+  matchSessionFiles(pendingSession.session.sounds, files, pendingSession.matched);
+  pendingSession.tried = true;
+  if (pendingSession.matched.size === pendingSession.session.sounds.length) finishSessionRestore();
+  else renderSessionPanel();
+}
+$('relinkFolderInput').onchange = onRelinkPicked;
+$('relinkFilesInput').onchange = onRelinkPicked;
+
+/** How many trailing path segments two paths share (case-insensitive). */
+function pathSuffixScore(a, b) {
+  const pa = String(a || '').toLowerCase().split(/[\\/]/).filter(Boolean);
+  const pb = String(b || '').toLowerCase().split(/[\\/]/).filter(Boolean);
+  let n = 0;
+  while (n < pa.length && n < pb.length && pa[pa.length - 1 - n] === pb[pb.length - 1 - n]) n++;
+  return n;
+}
+function matchSessionFiles(entries, files, matched) {
+  const byName = new Map();
+  for (const f of files) {
+    const key = f.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(f);
+  }
+  entries.forEach((entry, i) => {
+    if (matched.has(i)) return;
+    const candidates = byName.get(String(entry.name || '').toLowerCase());
+    if (!candidates) return;
+    let best = null, bestScore = -1;
+    for (const f of candidates) {
+      const score = pathSuffixScore(entry.path || entry.name, f.webkitRelativePath || f.name) * 2 +
+                    (entry.size && f.size === entry.size ? 1 : 0);
+      if (score > bestScore) { best = f; bestScore = score; }
+    }
+    matched.set(i, best);
+  });
+}
+
+async function finishSessionRestore() {
+  const { session, matched } = pendingSession;
+  pendingSession = null;
+  $('sessionPanel').style.display = 'none';
+
+  // Replace whatever is loaded
+  sounds.forEach(stopSound);
+  sounds = []; clusters = []; nextColor = 0;
+  updatePlayAll();
+
+  // Settings first, so the sounds are analysed with them
+  for (const k of Object.keys(DEFAULTS))
+    if (session.settings && typeof session.settings[k] === typeof DEFAULTS[k]) S[k] = session.settings[k];
+  saveSettings(); syncControls(); relabel();
+
+  const order = [...matched.keys()].sort((a, b) => a - b);
+  const { loaded } = order.length
+    ? await addFiles(order.map(i => matched.get(i)), order.map(i => session.sounds[i]))
+    : { loaded: 0 };
+
+  const v = session.view;
+  if (v && !v.auto && isFinite(v.lo) && isFinite(v.hi)) { viewAuto = false; clampView(v.lo, v.hi); }
+  else resetView();
+  renderAll();
+
+  const total = session.sounds.length;
+  $('summary').textContent = loaded < total
+    ? `Session rouverte avec ${loaded} son${loaded > 1 ? 's' : ''} sur ${total}.`
+    : `Session rouverte (${total} son${total > 1 ? 's' : ''}).`;
+}
+
+// The last session is also kept in this browser and offered on the next visit
+window.addEventListener('pagehide', () => {
+  try { if (sounds.length) localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(buildSession())); } catch (e) {}
+});
+function offerLastSession() {
+  let session = null;
+  try { const t = localStorage.getItem(LAST_SESSION_KEY); if (t) session = parseSession(t); } catch (e) {}
+  if (session && session.sounds.length) startSessionRestore(session, 'Dernière session', true);
+}
+
+// ─── RESET ───────────────────────────────────────────────────
+// Back to a blank page: no sounds, default settings, no remembered session.
+// Session .json files saved on disk are not touched.
+$('btnReset').onclick = () => {
+  if ((sounds.length || pendingSession) &&
+      !confirm('Réinitialiser ?\n\nLes sons chargés sont retirés, la dernière session mémorisée par le navigateur ' +
+               "est oubliée et les réglages reviennent à leurs valeurs par défaut.\n\nLes fichiers de session (.json) " +
+               'enregistrés sur votre ordinateur ne sont pas touchés.')) return;
+  sounds.forEach(stopSound);
+  sounds = []; clusters = []; nextColor = 0;
+  pendingSession = null;
+  $('sessionPanel').style.display = 'none';
+  try { localStorage.removeItem(LAST_SESSION_KEY); localStorage.removeItem('pc-settings'); } catch (e) {}
+  Object.assign(S, DEFAULTS);
+  syncControls(); relabel();
+  hoverCluster = -1;
+  resetView();
+  updatePlayAll();
+  renderAll();
+  $('summary').textContent = 'Réinitialisé.';
+};
+
+function stopSound(s) {
+  if (s.source) { try { s.source.stop(); } catch (e) {} s.source = null; }
+}
+function playSound(s, when) {
+  const ctx = getCtx();
+  if (ctx.state === 'suspended') ctx.resume();
+  stopSound(s);
+  const src = ctx.createBufferSource();
+  src.buffer = s.buffer;
+  src.connect(ctx.destination);
+  src.onended = () => { if (s.source === src) { s.source = null; renderSounds(); updatePlayAll(); } };
+  src.start(when || 0);
+  s.source = src;
+}
+function anyPlaying() { return sounds.some(s => s.source); }
+function updatePlayAll() { $('btnPlayAll').textContent = anyPlaying() ? '■ Stop' : '▶ Ensemble'; }
+
+$('btnPlayAll').onclick = () => {
+  if (anyPlaying()) sounds.forEach(stopSound);
+  else {
+    const t = getCtx().currentTime + 0.05;
+    sounds.filter(s => s.visible).forEach(s => playSound(s, t));
+  }
+  renderSounds(); updatePlayAll();
+};
+
+$('btnLoad').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragover'); });
+document.addEventListener('drop', e => {
+  e.preventDefault(); document.body.classList.remove('dragover');
+  addFiles(e.dataTransfer.files);
+});
+
+// ─── VIEW (shared frequency axis) ────────────────────────────
+function nyquist() { return sounds.length ? Math.max(...sounds.map(s => s.sr)) / 2 : 22050; }
+/** Lowest frequency worth showing: a little under the lowest visible fundamental. */
+function viewFloor() {
+  const f0s = sounds.filter(s => s.visible && s.f0).map(s => s.f0);
+  if (!f0s.length) return S.scale === 'log' ? 30 : 0;
+  return Math.min(...f0s) * 0.8;
+}
+let viewAuto = true;     // the axis follows the loaded sounds until the user zooms or pans
+function resetView() {
+  viewAuto = true;
+  const lo = viewFloor();
+  VIEW = S.scale === 'log' ? { lo, hi: Math.min(12000, nyquist()) } : { lo, hi: Math.min(lo + 6000, nyquist()) };
+}
+/** After sounds change: refit if untouched, otherwise just respect the new floor. */
+function refreshView() {
+  if (!VIEW || viewAuto) resetView(); else clampView(VIEW.lo, VIEW.hi);
+}
+function clampView(lo, hi) {
+  const ny = nyquist(), floor = Math.max(10, viewFloor());
+  if (S.scale === 'log') {
+    let a = Math.log(Math.max(floor, lo)), b = Math.log(Math.min(ny, hi));
+    if (b - a < Math.log(1.08)) { const m = (a + b) / 2; a = m - Math.log(1.08) / 2; b = m + Math.log(1.08) / 2; }
+    const span = b - a, A = Math.log(floor), B = Math.log(ny);
+    if (a < A) { a = A; b = Math.min(B, A + span); }
+    if (b > B) { b = B; a = Math.max(A, B - span); }
+    VIEW = { lo: Math.exp(a), hi: Math.exp(b) };
+  } else {
+    let span = Math.max(20, Math.min(ny - floor, hi - lo));
+    lo = Math.max(floor, Math.min(ny - span, lo));
+    VIEW = { lo, hi: lo + span };
+  }
+}
+function fToX(f, R) {
+  if (S.scale === 'log') return R.x + (Math.log(f) - Math.log(VIEW.lo)) / (Math.log(VIEW.hi) - Math.log(VIEW.lo)) * R.w;
+  return R.x + (f - VIEW.lo) / (VIEW.hi - VIEW.lo) * R.w;
+}
+function xToF(x, R) {
+  const t = (x - R.x) / R.w;
+  if (S.scale === 'log') return Math.exp(Math.log(VIEW.lo) + t * (Math.log(VIEW.hi) - Math.log(VIEW.lo)));
+  return VIEW.lo + t * (VIEW.hi - VIEW.lo);
+}
+
+/** Frequency ticks: 1-2-5 per decade on a log axis, nice linear steps otherwise. */
+function freqTicks(R) {
+  const { lo, hi } = VIEW, minGap = 46;
+  if (S.scale === 'log' && hi / lo > 2.5) {
+    const sets = [[1], [1, 2, 5], [1, 2, 3, 5], [1, 1.5, 2, 3, 4, 5, 6, 7, 8]];
+    let chosen = [];
+    for (const set of sets) {
+      const t = [];
+      for (let e = Math.floor(Math.log10(lo)) - 1; e <= Math.ceil(Math.log10(hi)); e++)
+        for (const m of set) { const f = m * Math.pow(10, e); if (f >= lo && f <= hi) t.push(f); }
+      t.sort((a, b) => a - b);
+      let ok = true;
+      for (let i = 1; i < t.length; i++) if (fToX(t[i], R) - fToX(t[i - 1], R) < minGap) { ok = false; break; }
+      if (ok) chosen = t; else break;
+    }
+    if (chosen.length >= 3) return chosen;
+  }
+  const span = hi - lo, target = Math.max(2, R.w / 90), raw = span / target;
+  const p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p;
+  const step = (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p;
+  const t = [];
+  for (let f = Math.ceil(lo / step) * step; f <= hi; f += step) if (f > 0) t.push(f);
+  return t;
+}
+
+// ─── DRAWING ─────────────────────────────────────────────────
+const cv = $('cv'), ctx2 = cv.getContext('2d');
+let T = {};   // theme colours
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  T = { plot: v('--plot'), text: v('--text'), dim: v('--dim'), grid: v('--grid'), axis: v('--axis'),
+        band: v('--band'), bandMember: v('--band-member'), bandHover: v('--band-hover'),
+        cross: v('--cross'), halo: v('--halo'), accent: v('--accent') };
+}
+
+/** Per-pixel-column spectrum: max of the bins in each column, interpolated where bins are sparser than pixels. */
+function columns(s, R) {
+  const { db, bw, n } = s.spec, out = new Float32Array(Math.max(0, Math.ceil(R.w)));
+  for (let x = 0; x < out.length; x++) {
+    const f0 = xToF(R.x + x, R), f1 = xToF(R.x + x + 1, R);
+    const i0 = Math.ceil(f0 / bw), i1 = Math.min(n - 1, Math.floor(f1 / bw));
+    if (i1 >= i0) {
+      let m = -Infinity;
+      for (let i = i0; i <= i1; i++) if (db[i] > m) m = db[i];
+      out[x] = m;
+    } else {
+      const k = (f0 + f1) / 2 / bw, i = Math.floor(k), t = k - i;
+      out[x] = i + 1 < n ? db[i] * (1 - t) + db[i + 1] * t : db[n - 1];
+    }
+  }
+  return out;
+}
+
+function dbScale() {
+  if (S.normalize) return { top: 0, bot: -S.range, off: s => s.maxDb };
+  const top = Math.ceil(Math.max(...sounds.filter(s => s.visible).map(s => s.maxDb), -200) / 10) * 10;
+  return { top, bot: top - S.range, off: () => 0 };
+}
+
+function layout() {
+  const vis = sounds.filter(s => s.visible);
+  const list = vis.map(s => ({ kind: 'sound', s }));
+  if (S.combined && vis.length >= 2) list.push({ kind: 'combined' });
+  const wrap = $('plots'), W = wrap.clientWidth, avail = wrap.clientHeight;
+  const ph = list.length ? Math.max(170, Math.floor(avail / list.length)) : avail;
+  const H = list.length ? ph * list.length : avail;
+  const dpr = window.devicePixelRatio || 1;
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const pl = 54, pr = 14, pt = 6, pb = 20;
+  panels = list.map((p, i) => ({ ...p, top: i * ph, h: ph, R: { x: pl, y: i * ph + pt, w: W - pl - pr, h: ph - pt - pb } }));
+  return { W, H };
+}
+
+function render() {
+  readTheme();
+  const { W, H } = layout();
+  const c = ctx2;
+  c.fillStyle = T.plot; c.fillRect(0, 0, W, H);
+  $('empty').style.display = sounds.length ? 'none' : 'flex';
+  if (!panels.length || !VIEW) return;
+  const sc = dbScale(), R0 = panels[0].R;
+  const colCache = new Map();
+  const colsOf = s => { if (!colCache.has(s)) colCache.set(s, columns(s, R0)); return colCache.get(s); };
+  for (const P of panels) drawPanel(P, sc, colsOf);
+
+  // Crosshair across every panel
+  if (hoverX !== null && hoverX >= R0.x && hoverX <= R0.x + R0.w) {
+    c.strokeStyle = T.cross; c.lineWidth = 1; c.setLineDash([3, 3]);
+    for (const P of panels) { c.beginPath(); c.moveTo(Math.round(hoverX) + 0.5, P.R.y); c.lineTo(Math.round(hoverX) + 0.5, P.R.y + P.R.h); c.stroke(); }
+    c.setLineDash([]);
+  }
+}
+
+function drawPanel(P, sc, colsOf) {
+  const c = ctx2, R = P.R, yOf = v => R.y + (sc.top - Math.max(sc.bot, Math.min(sc.top, v))) / (sc.top - sc.bot) * R.h;
+
+  // Grid and axes
+  c.save();
+  c.font = '10px ui-monospace, Menlo, monospace';
+  c.strokeStyle = T.grid; c.lineWidth = 1;
+  const dStep = R.h / (S.range / 10) < 16 ? 20 : 10;
+  c.fillStyle = T.dim; c.textAlign = 'right';
+  for (let d = Math.ceil(sc.bot / dStep) * dStep; d <= sc.top; d += dStep) {
+    const y = Math.round(yOf(d)) + 0.5;
+    c.beginPath(); c.moveTo(R.x, y); c.lineTo(R.x + R.w, y); c.stroke();
+    c.fillText(d + (d === sc.top ? ' dB' : ''), R.x - 5, y + 3.5);
+  }
+  c.textAlign = 'center';
+  for (const f of freqTicks(R)) {
+    const x = Math.round(fToX(f, R)) + 0.5;
+    c.beginPath(); c.moveTo(x, R.y); c.lineTo(x, R.y + R.h); c.stroke();
+    c.fillText(fmtHz(f), x, R.y + R.h + 14);
+  }
+  c.strokeStyle = T.axis;
+  c.beginPath(); c.moveTo(R.x + 0.5, R.y); c.lineTo(R.x + 0.5, R.y + R.h + 0.5); c.lineTo(R.x + R.w, R.y + R.h + 0.5); c.stroke();
+
+  c.beginPath(); c.rect(R.x, R.y, R.w, R.h); c.clip();
+
+  // Common-partial bands, behind the spectra; stronger where this sound takes part
+  clusters.forEach((cl, i) => {
+    let x0 = fToX(cl.lo, R), x1 = fToX(cl.hi, R);
+    if (x1 < R.x - 10 || x0 > R.x + R.w + 10) return;
+    if (x1 - x0 < 7) { const m = (x0 + x1) / 2; x0 = m - 3.5; x1 = m + 3.5; }
+    const member = P.kind === 'combined' || cl.members.some(m => m.s === P.s);
+    c.fillStyle = i === hoverCluster ? T.bandHover : member ? T.bandMember : T.band;
+    c.fillRect(x0, R.y, x1 - x0, R.h);
+  });
+
+  // Spectra
+  const list = P.kind === 'combined' ? sounds.filter(s => s.visible) : [P.s];
+  for (const s of list) {
+    const cols = colsOf(s), off = sc.off(s);
+    // Nothing is drawn below the sound's own fundamental
+    const x0 = Math.max(0, Math.min(cols.length, Math.ceil(fToX(Math.max(lowCut(s), 1e-3), R) - R.x)));
+    if (x0 >= cols.length) continue;
+    c.beginPath(); c.moveTo(R.x + x0 + 0.5, R.y + R.h);
+    for (let x = x0; x < cols.length; x++) c.lineTo(R.x + x + 0.5, yOf(cols[x] - off));
+    c.lineTo(R.x + R.w, R.y + R.h); c.closePath();
+    c.globalAlpha = P.kind === 'combined' ? 0.38 : 0.55; c.fillStyle = s.color; c.fill();
+    c.globalAlpha = 1;
+    c.beginPath();
+    for (let x = x0; x < cols.length; x++) { const y = yOf(cols[x] - off); x > x0 ? c.lineTo(R.x + x + 0.5, y) : c.moveTo(R.x + x + 0.5, y); }
+    c.strokeStyle = s.color; c.lineWidth = 1; c.stroke();
+  }
+
+  // Title text and extent
+  let title, sub;
+  if (P.kind === 'sound') {
+    title = P.s.name.replace(/\.[^.]+$/, '');
+    sub = P.s.f0 ? `f0 ${approxNote(P.s.f0).label} · ${P.s.f0.toFixed(1)} Hz` : 'f0 ?';
+  } else {
+    title = 'Combiné';
+    sub = `${clusters.length} partiel${clusters.length > 1 ? 's' : ''} commun${clusters.length > 1 ? 's' : ''} · ±${S.tol}¢`;
+  }
+  c.font = '700 14px system-ui, -apple-system, sans-serif';
+  const titleW = c.measureText(title).width;
+  c.font = '11px system-ui, -apple-system, sans-serif';
+  const titleRight = R.x + 16 + titleW + c.measureText(sub).width + 6;
+
+  // Labels
+  const placed = [];
+  const fits = (x0, x1) => !placed.some(([a, b]) => x0 < b && x1 > a);
+  const halo = (text, x, y, color, bold) => {
+    c.font = (bold ? '600 ' : '') + '10px ui-monospace, Menlo, monospace';
+    c.lineWidth = 3; c.strokeStyle = T.halo; c.lineJoin = 'round';
+    c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y);
+  };
+  c.textAlign = 'center';
+  if (P.kind === 'sound') {
+    const s = P.s, off = sc.off(s);
+    const order = s.peaks.filter(p => p.freq >= VIEW.lo && p.freq <= VIEW.hi)
+      .sort((a, b) => ((b.cl >= 0) - (a.cl >= 0)) || (b.db - a.db));
+    for (const p of order) {
+      const x = fToX(p.freq, R), y = yOf(p.db - off), common = p.cl >= 0;
+      c.beginPath(); c.arc(x, y, common ? 3 : 2.2, 0, Math.PI * 2);
+      c.fillStyle = common ? T.text : s.color; c.fill();
+      const top = p.h === null ? '' : String(p.h);
+      const note = approxNote(p.freq).label;
+      c.font = '600 10px ui-monospace, Menlo, monospace';
+      const w = Math.max(c.measureText(note).width, c.measureText(top).width) + 6;
+      if (!fits(x - w / 2, x + w / 2)) continue;
+      if (!common && p.db - s.maxDb < S.thr + 6 && placed.length > 12) continue;
+      placed.push([x - w / 2, x + w / 2]);
+      // Under the title band where the two would overlap
+      const ly = Math.max(x - w / 2 < titleRight ? R.y + 44 : R.y + 24, y - 7);
+      halo(note, x, ly, common ? T.text : T.dim, common);
+      if (top) halo(top, x, ly - 12, s.color, true);
+    }
+  } else {
+    clusters.forEach((cl, i) => {
+      if (cl.freq < VIEW.lo || cl.freq > VIEW.hi) return;
+      const x = fToX(cl.freq, R), label = approxNote(cl.freq).label;
+      c.font = '600 10px ui-monospace, Menlo, monospace';
+      const w = c.measureText(label).width + 8;
+      if (i !== hoverCluster && !fits(x - w / 2, x + w / 2)) return;
+      placed.push([x - w / 2, x + w / 2]);
+      halo(label, x, R.y + R.h - 6, T.text, true);
+    });
+  }
+  c.restore();
+
+  // Panel title (measured before the labels, which keep clear of it)
+  c.save();
+  c.textAlign = 'left';
+  c.lineWidth = 4; c.strokeStyle = T.halo; c.lineJoin = 'round';
+  c.font = '700 14px system-ui, -apple-system, sans-serif';
+  c.strokeText(title, R.x + 8, R.y + 16);
+  c.fillStyle = P.kind === 'sound' ? P.s.color : T.text;
+  c.fillText(title, R.x + 8, R.y + 16);
+  c.font = '11px system-ui, -apple-system, sans-serif';
+  c.lineWidth = 3;
+  c.strokeText(sub, R.x + 16 + titleW, R.y + 16); c.fillStyle = T.dim; c.fillText(sub, R.x + 16 + titleW, R.y + 16);
+  c.restore();
+}
+
+// ─── SIDEBAR ─────────────────────────────────────────────────
+function esc(t) { return String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+function renderSounds() {
+  const box = $('sounds');
+  if (!sounds.length) { box.innerHTML = '<div class="hint">Aucun son chargé.</div>'; return; }
+  box.innerHTML = sounds.map((s, i) => {
+    const f0 = s.f0 ? `${approxNote(s.f0).label} ${fmtDev(approxNote(s.f0).dev)} · ${s.f0.toFixed(1)} Hz (${s.f0Src})` : 'f0 introuvable';
+    const win = s.spec ? `${s.spec.from.toFixed(2)}–${s.spec.to.toFixed(2)} s` : '';
+    return `<div class="snd${s.visible ? '' : ' off'}" style="border-left-color:${s.color}" data-i="${i}">
+      <input type="checkbox" class="vis" ${s.visible ? 'checked' : ''} title="Afficher">
+      <span class="nm" title="${esc(s.name)}">${esc(s.name)}</span>
+      <button class="play" title="Écouter">${s.source ? '■' : '▶'}</button>
+      <button class="x" title="Retirer">×</button>
+      <div class="f0row">
+        <span>f0</span>
+        <input type="text" class="f0" value="${esc(s.f0Text)}" placeholder="auto" title="Note (D4, C#3, Bb2, D4+20) ou fréquence en Hz ; vide = automatique">
+        <span class="f0info mono" title="${esc(f0)} · fenêtre ${win}">${esc(f0)}</span>
+      </div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.snd').forEach(el => {
+    const s = sounds[+el.dataset.i];
+    el.querySelector('.vis').onchange = e => { s.visible = e.target.checked; computeClusters(); renderAll(); };
+    el.querySelector('.play').onclick = () => { s.source ? stopSound(s) : playSound(s); renderSounds(); updatePlayAll(); };
+    el.querySelector('.x').onclick = () => { stopSound(s); sounds.splice(sounds.indexOf(s), 1); computeClusters(); renderAll(); };
+    el.querySelector('.f0').onchange = e => { s.f0Text = e.target.value.trim(); assignF0(s); renderAll(); };
+  });
+}
+
+function renderTable() {
+  const vis = sounds.filter(s => s.visible);
+  $('clCount').textContent = clusters.length ? String(clusters.length) : '';
+  if (vis.length < 2) {
+    $('tableWrap').innerHTML = '<div class="hint">Charger et afficher au moins deux sons pour voir leurs partiels communs.</div>';
+    return;
+  }
+  if (!clusters.length) {
+    $('tableWrap').innerHTML = `<div class="hint">Aucun partiel commun à ±${S.tol}¢. Élargir la tolérance ou baisser le seuil.</div>`;
+    return;
+  }
+  const head = `<tr><th>Note</th><th>Hz</th><th title="Écart entre les partiels du groupe">Δ</th>${
+    vis.map(s => `<th title="${esc(s.name)}"><span class="dot" style="background:${s.color}"></span>${esc(shortName(s))}</th>`).join('')}</tr>`;
+  const rows = clusters.map((cl, i) => {
+    const a = approxNote(cl.freq);
+    const cells = vis.map(s => {
+      const m = cl.members.find(mm => mm.s === s);
+      if (!m) return '<td class="none">—</td>';
+      const h = m.p.h === null ? '·' : 'h' + m.p.h;
+      return `<td title="${esc(s.name)} : ${h}, ${(m.p.db - s.maxDb).toFixed(1)} dB sous son pic, ${m.p.freq.toFixed(1)} Hz"><b style="color:${s.color}">${h}</b> <span class="mono">${(m.p.db - s.maxDb).toFixed(0)}</span></td>`;
+    }).join('');
+    return `<tr class="cl${i === hoverCluster ? ' hot' : ''}" data-i="${i}">
+      <td class="note">${esc(a.label)}${S.approx ? `<span class="dev mono">${fmtDev(a.dev)}</span>` : ''}</td>
+      <td class="mono">${cl.freq.toFixed(1)}</td>
+      <td class="mono">${cl.spread}¢</td>${cells}</tr>`;
+  }).join('');
+  $('tableWrap').innerHTML = `<table><thead>${head}</thead><tbody>${rows}</tbody></table>
+    <div class="hint">hN = harmonique N du son (· = partiel hors série) · nombre = dB sous le pic du son · Δ = écart entre les partiels réunis · clic = centrer</div>`;
+  $('tableWrap').querySelectorAll('tr.cl').forEach(tr => {
+    const i = +tr.dataset.i;
+    tr.onmouseenter = () => { hoverCluster = i; render(); };
+    tr.onmouseleave = () => { hoverCluster = -1; render(); };
+    tr.onclick = () => centerOn(clusters[i].freq);
+  });
+}
+
+/** Instrument prefix of an OrchideaSOL name ("ClBb-ord-D4…" → "ClBb"), else the start of the name. */
+function shortName(s) {
+  const base = s.name.replace(/\.[^.]+$/, '');
+  const m = base.match(/^([^-_ ]{1,8})[-_ ]/);
+  return m ? m[1] : base.slice(0, 8);
+}
+
+function centerOn(f) {
+  viewAuto = false;
+  if (S.scale === 'log') { const r = Math.sqrt(VIEW.hi / VIEW.lo); clampView(f / r, f * r); }
+  else { const h = (VIEW.hi - VIEW.lo) / 2; clampView(f - h, f + h); }
+  render();
+}
+
+function renderSummary() {
+  const vis = sounds.filter(s => s.visible).length;
+  $('summary').textContent = sounds.length
+    ? `${vis} son${vis > 1 ? 's' : ''} affiché${vis > 1 ? 's' : ''} · ${clusters.length} partiel${clusters.length > 1 ? 's' : ''} commun${clusters.length > 1 ? 's' : ''} · tolérance ±${S.tol}¢`
+    : '';
+}
+
+function renderAll() {
+  refreshView(); renderSounds(); renderTable(); renderSummary(); render();
+  $('btnSaveSession').disabled = !sounds.length;
+}
+
+// ─── POINTER ─────────────────────────────────────────────────
+function panelAt(y) { return panels.find(P => y >= P.top && y < P.top + P.h); }
+function clusterAtX(x) {
+  if (!panels.length) return -1;
+  const R = panels[0].R;
+  let best = -1, bestD = 6;
+  clusters.forEach((cl, i) => {
+    const x0 = fToX(cl.lo, R), x1 = fToX(cl.hi, R);
+    const d = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+    if (d <= bestD) { bestD = d; best = i; }
+  });
+  return best;
+}
+function updateReadout() {
+  if (hoverX === null || !panels.length) { $('readout').textContent = '—'; return; }
+  const R = panels[0].R;
+  if (hoverX < R.x || hoverX > R.x + R.w) { $('readout').textContent = '—'; return; }
+  const f = xToF(hoverX, R), a = approxNote(f);
+  let txt = `${f.toFixed(1)} Hz · ${a.label}${S.approx ? ' ' + fmtDev(a.dev) : ''}`;
+  if (hoverCluster >= 0) {
+    const cl = clusters[hoverCluster], ca = approxNote(cl.freq);
+    txt += `   ◆ commun ${ca.label} (${cl.freq.toFixed(1)} Hz, Δ ${cl.spread}¢) : ` +
+      cl.members.map(m => `${m.s.name.replace(/\.[^.]+$/, '')} ${m.p.h === null ? '·' : 'h' + m.p.h} ${(m.p.db - m.s.maxDb).toFixed(0)} dB`).join(' · ');
+  } else {
+    const P = panelAt(hoverY);
+    if (P && P.kind === 'sound' && P.s.spec) {
+      const s = P.s, k = Math.round(f / s.spec.bw);
+      if (k >= 0 && k < s.spec.n) txt += ` · ${(s.spec.db[k] - (S.normalize ? s.maxDb : 0)).toFixed(1)} dB`;
+    }
+  }
+  $('readout').textContent = txt;
+}
+
+cv.addEventListener('mousemove', e => {
+  const r = cv.getBoundingClientRect();
+  hoverX = e.clientX - r.left; hoverY = e.clientY - r.top;
+  if (drag && panels.length) {
+    const R = panels[0].R, dx = hoverX - drag.x;
+    if (S.scale === 'log') {
+      const k = Math.exp(-dx / R.w * Math.log(drag.hi / drag.lo));
+      clampView(drag.lo * k, drag.hi * k);
+    } else {
+      const sh = -dx / R.w * (drag.hi - drag.lo);
+      clampView(drag.lo + sh, drag.hi + sh);
+    }
+  }
+  const prev = hoverCluster;
+  hoverCluster = drag ? -1 : clusterAtX(hoverX);
+  if (prev !== hoverCluster) highlightRow();
+  updateReadout();
+  render();
+});
+cv.addEventListener('mouseleave', () => { hoverX = null; hoverCluster = -1; highlightRow(); updateReadout(); render(); });
+cv.addEventListener('mousedown', e => {
+  if (!VIEW || !panels.length) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  drag = { x: e.clientX - r.left, lo: VIEW.lo, hi: VIEW.hi };
+  viewAuto = false;
+  cv.classList.add('drag');
+});
+window.addEventListener('mouseup', () => { drag = null; cv.classList.remove('drag'); });
+cv.addEventListener('dblclick', () => { resetView(); render(); });
+cv.addEventListener('wheel', e => {
+  if (!VIEW || !panels.length) return;
+  e.preventDefault();
+  viewAuto = false;
+  const R = panels[0].R, r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {          // horizontal trackpad swipe = pan
+    const dx = -e.deltaX;
+    if (S.scale === 'log') { const k = Math.exp(-dx / R.w * Math.log(VIEW.hi / VIEW.lo)); clampView(VIEW.lo * k, VIEW.hi * k); }
+    else { const sh = -dx / R.w * (VIEW.hi - VIEW.lo); clampView(VIEW.lo + sh, VIEW.hi + sh); }
+  } else {
+    const f = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
+    const t = Math.max(0, Math.min(1, (x - R.x) / R.w));
+    if (S.scale === 'log') {
+      const a = Math.log(VIEW.lo), b = Math.log(VIEW.hi), anchor = a + t * (b - a), span = (b - a) * f;
+      clampView(Math.exp(anchor - t * span), Math.exp(anchor - t * span + span));
+    } else {
+      const anchor = VIEW.lo + t * (VIEW.hi - VIEW.lo), span = (VIEW.hi - VIEW.lo) * f;
+      clampView(anchor - t * span, anchor - t * span + span);
+    }
+  }
+  render();
+}, { passive: false });
+
+function highlightRow() {
+  $('tableWrap').querySelectorAll('tr.cl').forEach(tr => {
+    const hot = +tr.dataset.i === hoverCluster;
+    tr.classList.toggle('hot', hot);
+    if (hot) tr.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+// ─── CONTROLS ────────────────────────────────────────────────
+function bind(id, key, kind, after) {
+  const el = $(id);
+  if (el.type === 'checkbox') el.checked = !!S[key]; else el.value = String(S[key]);
+  const ev = el.type === 'range' ? 'input' : 'change';
+  el.addEventListener(ev, () => {
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (kind === 'num') v = parseFloat(v);
+    if (kind === 'num' && !isFinite(v)) { el.value = String(S[key]); return; }
+    S[key] = v;
+    saveSettings();
+    after();
+  });
+}
+/** Put every control back in step with S (after a session is opened). */
+function syncControls() {
+  for (const k of Object.keys(DEFAULTS)) {
+    const el = $(k);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = String(S[k]);
+  }
+}
+const relabel = () => { $('thrVal').textContent = S.thr + ' dB'; $('tolVal').textContent = '±' + S.tol + '¢'; };
+const reanalyze = () => { analyzeAll(); renderAll(); };
+const redetect  = () => { relabel(); redetectAll(); renderAll(); };
+const recluster = () => { relabel(); computeClusters(); renderAll(); };
+const redraw    = () => { renderAll(); };
+
+bind('fft', 'fft', 'num', reanalyze);
+bind('winStart', 'winStart', 'num', () => { S.winStart = Math.max(0, Math.min(S.winStart, S.winEnd - 5)); $('winStart').value = S.winStart; reanalyze(); });
+bind('winEnd', 'winEnd', 'num', () => { S.winEnd = Math.min(100, Math.max(S.winEnd, S.winStart + 5)); $('winEnd').value = S.winEnd; reanalyze(); });
+bind('thr', 'thr', 'num', redetect);
+bind('prom', 'prom', 'num', redetect);
+bind('maxPk', 'maxPk', 'num', redetect);
+bind('approx', 'approx', 'num', () => {
+  // The tolerance follows the grid (half a step) until the user moves it
+  if (S.approx) { S.tol = S.approx / 2; $('tol').value = S.tol; saveSettings(); }
+  recluster();
+});
+bind('tol', 'tol', 'num', recluster);
+bind('shared', 'shared', 'str', recluster);
+bind('scale', 'scale', 'str', () => { resetView(); redraw(); });
+bind('range', 'range', 'num', redraw);
+bind('normalize', 'normalize', 'bool', redraw);
+bind('combined', 'combined', 'bool', redraw);
+bind('acc', 'acc', 'str', redraw);
+bind('a4', 'a4', 'num', () => { for (const s of sounds) assignF0(s); computeClusters(); renderAll(); });
+relabel();
+
+function syncThemeButton() {
+  $('btnTheme').textContent = document.documentElement.dataset.theme === 'light' ? '☾ Sombre' : '☀ Clair';
+}
+$('btnTheme').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('pc-theme', next); } catch (e) {}
+  syncThemeButton(); render();
+};
+syncThemeButton();
+
+// Redraw whenever the plot area changes size (window, sidebar, zoom level)
+let resizeFrame = 0;
+new ResizeObserver(() => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(render); }).observe($('plots'));
+
+renderAll();
+offerLastSession();
+</script>
+</body>
+</html>

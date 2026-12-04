@@ -1,0 +1,350 @@
+[
+ {
+  "file": "Accordion_spectrum.txt",
+  "name": "Accordion",
+  "family": "Keyboards",
+  "size": 13211304
+ },
+ {
+  "file": "Bass-Clarinet-Bb_spectrum.txt",
+  "name": "Bass Clarinet Bb",
+  "family": "Winds",
+  "size": 2232524
+ },
+ {
+  "file": "Bass-Flute_spectrum.txt",
+  "name": "Bass Flute",
+  "family": "Winds",
+  "size": 810842
+ },
+ {
+  "file": "Bass-Trombone_spectrum.txt",
+  "name": "Bass Trombone",
+  "family": "Brass",
+  "size": 1373332
+ },
+ {
+  "file": "Bass-Tuba-sordina_spectrum.txt",
+  "name": "Bass Tuba sordina",
+  "family": "Brass",
+  "size": 394774
+ },
+ {
+  "file": "Bass_Tuba+sordina_spectrum.txt",
+  "name": "Bass Tuba + sordina",
+  "family": "Brass",
+  "size": 1143991
+ },
+ {
+  "file": "Bass_Tuba_spectrum.txt",
+  "name": "Bass Tuba",
+  "family": "Brass",
+  "size": 10041481
+ },
+ {
+  "file": "Bassoon+sordina_spectrum.txt",
+  "name": "Bassoon + sordina",
+  "family": "Winds",
+  "size": 442397
+ },
+ {
+  "file": "Bassoon_spectrum.txt",
+  "name": "Bassoon",
+  "family": "Winds",
+  "size": 8553297
+ },
+ {
+  "file": "Clarinet-Eb_spectrum.txt",
+  "name": "Clarinet Eb",
+  "family": "Winds",
+  "size": 757583
+ },
+ {
+  "file": "Clarinet_Bb_spectrum.txt",
+  "name": "Clarinet Bb",
+  "family": "Winds",
+  "size": 9719610
+ },
+ {
+  "file": "Contrabass+sordina_spectrum.txt",
+  "name": "Contrabass + sordina",
+  "family": "Strings",
+  "size": 3738770
+ },
+ {
+  "file": "Contrabass-Clarinet-Bb_spectrum.txt",
+  "name": "Contrabass Clarinet Bb",
+  "family": "Winds",
+  "size": 613391
+ },
+ {
+  "file": "Contrabass-Ensemble_spectrum.txt",
+  "name": "Contrabass Ensemble",
+  "family": "Strings",
+  "size": 2190727
+ },
+ {
+  "file": "Contrabass-Flute_spectrum.txt",
+  "name": "Contrabass Flute",
+  "family": "Winds",
+  "size": 803498
+ },
+ {
+  "file": "Contrabass-Tuba_spectrum.txt",
+  "name": "Contrabass Tuba",
+  "family": "Brass",
+  "size": 1977172
+ },
+ {
+  "file": "Contrabass_spectrum.txt",
+  "name": "Contrabass",
+  "family": "Strings",
+  "size": 27156736
+ },
+ {
+  "file": "Contrebasson_spectrum.txt",
+  "name": "Contrebasson",
+  "family": "Winds",
+  "size": 1099742
+ },
+ {
+  "file": "Cow-Bell_spectrum.txt",
+  "name": "Cow Bell",
+  "family": "Percussions",
+  "size": 350347
+ },
+ {
+  "file": "EnglishHorn_spectrum.txt",
+  "name": "EnglishHorn",
+  "family": "Winds",
+  "size": 2471162
+ },
+ {
+  "file": "Flute_spectrum.txt",
+  "name": "Flute",
+  "family": "Winds",
+  "size": 12038553
+ },
+ {
+  "file": "Gongs-Thai_spectrum.txt",
+  "name": "Gongs Thai",
+  "family": "Percussions",
+  "size": 274978
+ },
+ {
+  "file": "Guitar_spectrum.txt",
+  "name": "Guitar",
+  "family": "PluckedStrings",
+  "size": 6073137
+ },
+ {
+  "file": "Harp_spectrum.txt",
+  "name": "Harp",
+  "family": "PluckedStrings",
+  "size": 9128880
+ },
+ {
+  "file": "Horn+sordina_spectrum.txt",
+  "name": "Horn + sordina",
+  "family": "Brass",
+  "size": 1017281
+ },
+ {
+  "file": "Horn_spectrum.txt",
+  "name": "Horn",
+  "family": "Brass",
+  "size": 10281783
+ },
+ {
+  "file": "Marimba_spectrum.txt",
+  "name": "Marimba",
+  "family": "Percussions",
+  "size": 707845
+ },
+ {
+  "file": "Oboe+sordina_spectrum.txt",
+  "name": "Oboe + sordina",
+  "family": "Winds",
+  "size": 384677
+ },
+ {
+  "file": "Oboe_spectrum.txt",
+  "name": "Oboe",
+  "family": "Winds",
+  "size": 8213137
+ },
+ {
+  "file": "Piccolo_spectrum.txt",
+  "name": "Piccolo",
+  "family": "Winds",
+  "size": 1356905
+ },
+ {
+  "file": "Sax_Alto_spectrum.txt",
+  "name": "Sax Alto",
+  "family": "Winds",
+  "size": 9049805
+ },
+ {
+  "file": "Trombone+sordina_cup_spectrum.txt",
+  "name": "Trombone + sordina cup",
+  "family": "Brass",
+  "size": 712743
+ },
+ {
+  "file": "Trombone+sordina_harmon_spectrum.txt",
+  "name": "Trombone + sordina harmon",
+  "family": "Brass",
+  "size": 751530
+ },
+ {
+  "file": "Trombone+sordina_straight_spectrum.txt",
+  "name": "Trombone + sordina straight",
+  "family": "Brass",
+  "size": 701093
+ },
+ {
+  "file": "Trombone+sordina_wah_spectrum.txt",
+  "name": "Trombone + sordina wah",
+  "family": "Brass",
+  "size": 2169772
+ },
+ {
+  "file": "Trombone_spectrum.txt",
+  "name": "Trombone",
+  "family": "Brass",
+  "size": 6888531
+ },
+ {
+  "file": "Trumpet_C+sordina_cup_spectrum.txt",
+  "name": "Trumpet C + sordina cup",
+  "family": "Brass",
+  "size": 702923
+ },
+ {
+  "file": "Trumpet_C+sordina_harmon_spectrum.txt",
+  "name": "Trumpet C + sordina harmon",
+  "family": "Brass",
+  "size": 710009
+ },
+ {
+  "file": "Trumpet_C+sordina_straight_spectrum.txt",
+  "name": "Trumpet C + sordina straight",
+  "family": "Brass",
+  "size": 691794
+ },
+ {
+  "file": "Trumpet_C+sordina_wah_spectrum.txt",
+  "name": "Trumpet C + sordina wah",
+  "family": "Brass",
+  "size": 1899775
+ },
+ {
+  "file": "Trumpet_C_spectrum.txt",
+  "name": "Trumpet C",
+  "family": "Brass",
+  "size": 6203691
+ },
+ {
+  "file": "Tubular-Bells_spectrum.txt",
+  "name": "Tubular Bells",
+  "family": "Percussions",
+  "size": 923686
+ },
+ {
+  "file": "Vibra_spectrum.txt",
+  "name": "Vibra",
+  "family": "Percussions",
+  "size": 109971
+ },
+ {
+  "file": "Viola+sordina_piombo_spectrum.txt",
+  "name": "Viola + sordina piombo",
+  "family": "Strings",
+  "size": 1295462
+ },
+ {
+  "file": "Viola+sordina_spectrum.txt",
+  "name": "Viola + sordina",
+  "family": "Strings",
+  "size": 4112444
+ },
+ {
+  "file": "Viola-Ensemble-sordina_spectrum.txt",
+  "name": "Viola Ensemble sordina",
+  "family": "Strings",
+  "size": 367671
+ },
+ {
+  "file": "Viola-Ensemble_spectrum.txt",
+  "name": "Viola Ensemble",
+  "family": "Strings",
+  "size": 2363378
+ },
+ {
+  "file": "Viola_spectrum.txt",
+  "name": "Viola",
+  "family": "Strings",
+  "size": 32496192
+ },
+ {
+  "file": "Violin+sordina_piombo_spectrum.txt",
+  "name": "Violin + sordina piombo",
+  "family": "Strings",
+  "size": 1306424
+ },
+ {
+  "file": "Violin+sordina_spectrum.txt",
+  "name": "Violin + sordina",
+  "family": "Strings",
+  "size": 6392010
+ },
+ {
+  "file": "Violin-Ensemble-sordina_spectrum.txt",
+  "name": "Violin Ensemble sordina",
+  "family": "Strings",
+  "size": 397454
+ },
+ {
+  "file": "Violin-Ensemble_spectrum.txt",
+  "name": "Violin Ensemble",
+  "family": "Strings",
+  "size": 2982408
+ },
+ {
+  "file": "Violin_spectrum.txt",
+  "name": "Violin",
+  "family": "Strings",
+  "size": 28014861
+ },
+ {
+  "file": "Violoncello+sordina_piombo_spectrum.txt",
+  "name": "Violoncello + sordina piombo",
+  "family": "Strings",
+  "size": 1532247
+ },
+ {
+  "file": "Violoncello+sordina_spectrum.txt",
+  "name": "Violoncello + sordina",
+  "family": "Strings",
+  "size": 3603977
+ },
+ {
+  "file": "Violoncello-Ensemble-sordina_spectrum.txt",
+  "name": "Violoncello Ensemble sordina",
+  "family": "Strings",
+  "size": 372399
+ },
+ {
+  "file": "Violoncello-Ensemble_spectrum.txt",
+  "name": "Violoncello Ensemble",
+  "family": "Strings",
+  "size": 2759151
+ },
+ {
+  "file": "Violoncello_spectrum.txt",
+  "name": "Violoncello",
+  "family": "Strings",
+  "size": 23608164
+ }
+]
