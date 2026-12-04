@@ -1,4 +1,4 @@
-# Outils d'analyse spectrale
+# Outils d'analyse spectrale pour l'étude de l'orchestration
 
 Trois outils web autonomes (HTML/JavaScript), sans installation ni serveur :
 
